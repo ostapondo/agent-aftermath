@@ -427,3 +427,56 @@ def test_processes_are_searched_in_the_outer_sessions_too(
     take_snapshot(store, "inner")
 
     assert searched == [("inner", ["outer", "inner"])]
+
+
+def test_go_program_is_tracked_also_in_a_moved_folder(
+    home: Path, store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GOPATH", str(home / "moved"))
+    for folder in ("go/bin", "moved/bin"):
+        (home / folder).mkdir(parents=True)
+        (home / folder / "gopls").write_bytes(b"x")
+
+    files = take_snapshot(store, "test").sources["files"]
+
+    assert {"~/go/bin/gopls", "~/moved/bin/gopls"} <= files.keys()
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        ".kube/config",
+        ".docker/config.json",
+        ".bundle/config",
+        ".yarnrc.yml",
+        ".gradle/gradle.properties",
+        ".nuget/NuGet/NuGet.Config",
+    ],
+)
+def test_settings_that_may_hold_a_login_are_tracked_without_a_copy(
+    home: Path, store: Store, name: str
+) -> None:
+    (home / name).parent.mkdir(parents=True, exist_ok=True)
+    (home / name).write_text("x")
+
+    item = files.collect(store)[f"~/{name}"]
+
+    assert item["secret"] and not item["backup"]
+
+
+def test_code_of_composer_packages_is_not_listed_as_settings(home: Path, store: Store) -> None:
+    (home / ".config/composer/vendor/demo").mkdir(parents=True)
+    (home / ".config/composer/vendor/demo/a.php").write_text("x")
+
+    assert take_snapshot(store, "test").sources["files"] == {}
+
+
+def test_new_source_is_not_added_to_an_open_session(store: Store) -> None:
+    before = take_snapshot(store, "test")
+    before.known_sources = None  # As saved by version 0.0.1.
+
+    after = take_snapshot(store, "test", before)
+
+    assert "npm" in after.sources
+    assert "gem" not in after.sources
+    assert "pip" not in after.sources

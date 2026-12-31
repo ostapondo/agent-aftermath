@@ -4,9 +4,35 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
-from aftermath.collectors import autostart, docker, files, packages, processes, worktrees
+from aftermath.collectors import (
+    autostart,
+    docker,
+    downloads,
+    files,
+    packages,
+    processes,
+    python_packages,
+    worktrees,
+)
 from aftermath.models import CollectorError, Item, ProgramNotFoundError, Snapshot
 from aftermath.storage import Store
+
+# What version 0.0.1 looked at.
+_FIRST_SOURCES = (
+    "files",
+    "autostart",
+    "processes",
+    "docker",
+    "docker volumes",
+    "worktrees",
+    "brew",
+    "brew cask",
+    "npm",
+    "pnpm",
+    "uv",
+    "pipx",
+    "cargo",
+)
 
 
 def take_snapshot(store: Store, session_id: str, before: Snapshot | None = None) -> Snapshot:
@@ -25,8 +51,15 @@ def take_snapshot(store: Store, session_id: str, before: Snapshot | None = None)
         "docker": docker.collect_containers,
         "docker volumes": docker.collect_volumes,
         "worktrees": lambda: _collect_worktrees(snapshot, before),
+        "pip": python_packages.collect,
+        "downloads": downloads.collect,
         **{name: manager.collect for name, manager in packages.MANAGERS.items()},
     }
+    if before:
+        # A source that a newer version has added would look like a program that has just appeared.
+        known = before.known_sources or _FIRST_SOURCES
+        sources = {name: collect for name, collect in sources.items() if name in known}
+    snapshot.known_sources = list(sources)
     with ThreadPoolExecutor() as pool:
         running = {name: pool.submit(collect) for name, collect in sources.items()}
     for name, result in running.items():

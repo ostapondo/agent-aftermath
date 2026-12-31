@@ -7,7 +7,7 @@ import re
 from fnmatch import fnmatch
 from pathlib import Path
 
-SECRET_FOLDERS = ("*credential*", "*secret*", "*token*")
+SECRET_FOLDERS = ("*credential*", "*secret*", "*token*", ".bundle", ".docker", ".kube")
 SECRET_FILES = (
     ".env*",
     ".netrc",
@@ -17,6 +17,14 @@ SECRET_FILES = (
     "hosts.yml",  # GitHub CLI login
     "id_*",  # SSH keys
     "rclone.conf",
+    # Package managers keep logins to private registries here, in many forms.
+    ".bunfig.toml",
+    ".condarc",
+    ".gemrc",
+    ".yarnrc*",
+    "gradle.properties",
+    "nuget.config",
+    "pip.conf",
     "*.key",
     "*.p12",
     "*.pem",

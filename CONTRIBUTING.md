@@ -15,7 +15,8 @@ make -j3 check      # everything that CI runs; must pass
 
 1. Add an entry to `MANAGERS` in `aftermath/collectors/packages.py`: the command that lists the
    packages, a function that reads its output, and the command that uninstalls one package.
-   `_parse_lines` already reads lines such as `ripgrep 14.1.0`.
+   `_parse_lines` already reads lines such as `ripgrep 14.1.0`. If the manager keeps its list in a
+   file, read that instead with `PackageFiles`, and test it in `tests/test_packages.py`.
 2. Add a fake version of the program to `FAKE_TOOLS` in `tests/conftest.py`.
 3. Extend `test_packages_are_listed` in `tests/test_collectors.py` with real sample output.
 

@@ -9,7 +9,7 @@ import shutil
 import time
 from pathlib import Path
 
-from aftermath.collectors import files
+from aftermath.collectors import files, python_packages
 from aftermath.collectors.packages import MANAGERS
 from aftermath.models import Change
 from aftermath.storage import Session, Store, write_atomic
@@ -80,6 +80,8 @@ def command_for(change: Change) -> str | None:
         return f"docker stop {change.name} && docker rm {change.name}"
     if change.source == "docker volumes" and change.kind == "added":
         return f"docker volume rm {change.name}  # deletes the data in it"
+    if change.source == "pip" and change.after and change.kind == "added":
+        return python_packages.uninstall_command(change.name, change.after)
     manager = MANAGERS.get(change.source)
     return f"{manager.uninstall} {change.name}" if manager and change.kind == "added" else None
 

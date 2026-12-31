@@ -1,11 +1,15 @@
 """Track globally installed packages."""
 
 import json
+import os
 import re
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
+from pathlib import Path
 
 from aftermath import shell
+from aftermath.collectors.folders import matching
 from aftermath.models import CollectorError, Item
 
 
@@ -53,6 +57,63 @@ def _parse_cargo(output: str) -> dict[str, str]:
     return packages
 
 
+def _parse_gem(output: str) -> dict[str, str]:
+    """Read lines such as `json (2.9.1, default: 2.7.2)`, without what comes with Ruby."""
+    packages = {}
+    for line in output.splitlines():
+        match = re.fullmatch(r"([\w.-]+) \((.+)\)", line)
+        if match:
+            versions = [v for v in match[2].split(", ") if not v.startswith("default: ")]
+            if versions:
+                packages[match[1]] = ", ".join(versions)
+    return packages
+
+
+def _read_manifest(folders: tuple[str, ...], name: str, key: str) -> dict[str, str]:
+    """Read the packages that the manager itself keeps in a JSON file, like in a project."""
+    packages: dict[str, str] = {}
+    for folder in folders:
+        path = Path(folder).expanduser() / name
+        with suppress(FileNotFoundError):
+            packages |= json.loads(path.read_text()).get(key, {})
+    return packages
+
+
+def _read_yarn() -> dict[str, str]:
+    return _read_manifest(("~/.config/yarn/global",), "package.json", "dependencies")
+
+
+def _read_bun() -> dict[str, str]:
+    folder = os.environ.get("BUN_INSTALL") or "~/.bun"
+    return _read_manifest((f"{folder}/install/global",), "package.json", "dependencies")
+
+
+def _read_composer() -> dict[str, str]:
+    custom = os.environ.get("COMPOSER_HOME")
+    folders = (custom,) if custom else ("~/.config/composer", "~/.composer")
+    return _read_manifest(folders, "composer.json", "require")
+
+
+def _read_dotnet() -> dict[str, str]:
+    # The folders are named <tool>/<version>.
+    return {path.parent.name: path.name for path in matching("~/.dotnet/tools/.store/*/*")}
+
+
+@dataclass(frozen=True)
+class PackageFiles:
+    """A package manager that is quicker and safer to read without running it."""
+
+    read: Callable[[], dict[str, str]]
+    uninstall: str
+
+    def collect(self) -> dict[str, Item]:
+        try:
+            versions = self.read()
+        except (ValueError, AttributeError, TypeError) as error:
+            raise CollectorError("cannot read the list of packages") from error
+        return {name: {"version": version} for name, version in versions.items()}
+
+
 @dataclass(frozen=True)
 class PackageManager:
     list_command: tuple[str, ...]
@@ -72,7 +133,7 @@ class PackageManager:
         return {name: {"version": version} for name, version in versions.items()}
 
 
-MANAGERS = {
+MANAGERS: dict[str, PackageManager | PackageFiles] = {
     "brew": PackageManager(
         ("brew", "list", "--versions", "--formula"), _parse_lines, "brew uninstall"
     ),
@@ -89,4 +150,9 @@ MANAGERS = {
     "uv": PackageManager(("uv", "tool", "list"), _parse_uv, "uv tool uninstall"),
     "pipx": PackageManager(("pipx", "list", "--short"), _parse_lines, "pipx uninstall"),
     "cargo": PackageManager(("cargo", "install", "--list"), _parse_cargo, "cargo uninstall"),
+    "gem": PackageManager(("gem", "list", "--local"), _parse_gem, "gem uninstall"),
+    "yarn": PackageFiles(_read_yarn, "yarn global remove"),
+    "bun": PackageFiles(_read_bun, "bun remove -g"),
+    "composer": PackageFiles(_read_composer, "composer global remove"),
+    "dotnet": PackageFiles(_read_dotnet, "dotnet tool uninstall -g"),
 }

@@ -9,6 +9,8 @@ from typing import Any, Literal
 #   crontab           sha256
 #   processes         pid, command, ports, started_at, from_agent
 #   packages          version
+#   pip               version, python
+#   downloads         nothing
 #   docker            id, image, state, ports
 #   docker volumes    driver
 #   worktrees         branch, uncommitted
@@ -35,6 +37,8 @@ class Snapshot:
     repository: str | None = None
     # A later version may watch more files, and those would look like new ones in this session.
     watched: list[str] | None = None
+    # The same for sources. Version 0.0.1 did not save it.
+    known_sources: list[str] | None = None
     # Version 0.0.1 saved this instead of the watched files.
     codex_folder: str | None = None
 

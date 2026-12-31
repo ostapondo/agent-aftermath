@@ -64,7 +64,12 @@ def _evidence(source: str, name: str, actions: Sequence[str]) -> str | None:
         # Commands usually name a worktree by a relative path, such as ../fix.
         name = Path(name).name
         actions = [action for action in actions if "worktree" in action]
+    if source == "pip":
+        name = name.partition(" ")[0]  # Without the folder it is in.
     # "~/.zshrc" may also be written as "$HOME/.zshrc" or "/Users/me/.zshrc".
-    pattern = re.compile(rf"(?<![\w@.-]){re.escape(name.removeprefix('~/'))}(?!\.?[\w-])")
+    words = re.escape(name.removeprefix("~/"))
+    if source == "pip":
+        words = words.replace(r"\-", "[-_.]")  # All the same to pip.
+    pattern = re.compile(rf"(?<![\w@.-]){words}(?!\.?[\w-])")
     home = str(Path.home())
     return next((a for a in reversed(actions) if pattern.search(a.replace(home, "~"))), None)
