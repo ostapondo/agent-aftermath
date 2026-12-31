@@ -339,3 +339,10 @@ def test_agent_comes_after_the_one_whose_hooks_it_uses(agent: Agent) -> None:
     if agent.uses_hooks_of:
         assert order.index(agent.uses_hooks_of) < order.index(agent.id)
         assert agent.uses_them_if
+
+
+@every_agent
+def test_readme_says_how_to_test_an_agent_that_nobody_has_tried(agent: Agent) -> None:
+    [row] = [line for line in README.read_text().splitlines() if f"| {agent.name} |" in line]
+
+    assert re.search(r"\| (yes|\[not yet\]\(https://\S+/issues/\d+\)) \|", row)
