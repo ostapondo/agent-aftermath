@@ -77,6 +77,8 @@ class Agent:
     # Understand what the agent sends to a hook, and send it back to work.
     read_event: Callable[[dict[str, Any]], Event | None] = read_event
     ask: Callable[[str], None] = ask
+    # What the agent wants to hear after a tool if nothing should change.
+    answer_to_tool: str = ""
     # Hooks without the id of the agent are understood like those of Claude Code.
     id_in_command: bool = True
 

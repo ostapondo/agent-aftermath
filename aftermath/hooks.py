@@ -148,6 +148,7 @@ def main() -> None:
             on_session_start(session, store, event.outer_session_id)
         case "tool":
             on_tool_use(session, event)
+            print(agent.answer_to_tool, end="")
         case "stop":
             instructions = on_stop(session, store, already_asked=event.already_asked)
             if instructions:

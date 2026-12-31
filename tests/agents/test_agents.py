@@ -13,7 +13,7 @@ import pytest
 
 from aftermath import hook_settings, hooks
 from aftermath.agents import AGENTS, json_hooks
-from aftermath.agents.agent import Agent, Event
+from aftermath.agents.agent import Agent, Event, Moment
 from aftermath.agents.claude_code import CLAUDE_CODE
 from aftermath.agents.codex import CODEX
 from aftermath.collectors.files import watched
@@ -183,17 +183,24 @@ def test_hook_with_an_id_uses_the_words_of_its_agent(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], home: Path
 ) -> None:
     def read_event(payload: dict[str, str]) -> Event:
-        return Event("start" if payload["when"] == "begin" else "stop", payload["chat"])
+        moments: dict[str, Moment] = {"begin": "start", "work": "tool", "end": "stop"}
+        return Event(moments[payload["when"]], payload["chat"])
 
-    agent = replace(CLAUDE_CODE, id="x", read_event=read_event, ask=lambda _: print("clean up"))
+    agent = replace(
+        CLAUDE_CODE,
+        id="x",
+        read_event=read_event,
+        ask=lambda _: print("clean up"),
+        answer_to_tool="fine\n",
+    )
     monkeypatch.setitem(AGENTS, "x", agent)
     monkeypatch.setattr(sys, "argv", ["aftermath.hooks", "x"])
-    for when in ("begin", "end"):
+    for when in ("begin", "work", "end"):
         monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"when": when, "chat": "abc"})))
         hooks.main()
         (home / ".zshrc").write_text("x")
 
-    assert capsys.readouterr().out == "clean up\n"
+    assert capsys.readouterr().out == "fine\nclean up\n"
 
 
 def test_hooks_with_an_id_are_removed() -> None:
