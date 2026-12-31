@@ -2,6 +2,7 @@
 
 import getpass
 import shlex
+from collections.abc import Collection
 
 import psutil
 
@@ -10,7 +11,8 @@ from aftermath.secrets import redact
 from aftermath.storage import SESSION_VARIABLE
 
 
-def collect(session_id: str) -> dict[str, Item]:
+def collect(session_id: str, outer_ids: Collection[str] = ()) -> dict[str, Item]:
+    """List processes. Outer ids name the sessions that this one was started in."""
     this_process = psutil.Process()
     own_family = {this_process.pid, *(parent.pid for parent in this_process.parents())}
     helpers = _agent_helpers(this_process, session_id)
@@ -20,7 +22,7 @@ def collect(session_id: str) -> dict[str, Item]:
         if process.info["username"] != user or process.pid in own_family:
             continue
         try:
-            item = _describe(process, session_id)
+            item = _describe(process, session_id, outer_ids)
             # A helper with an open port may be a server that the agent forgot to stop.
             if item and (item["ports"] or process.pid not in helpers):
                 # The start time tells apart two processes that got the same id.
@@ -42,9 +44,11 @@ def _agent_helpers(this_process: psutil.Process, session_id: str) -> set[int]:
     return {child.pid for child in agent.children(recursive=True)}
 
 
-def _describe(process: psutil.Process, session_id: str) -> Item | None:
+def _describe(process: psutil.Process, session_id: str, outer_ids: Collection[str]) -> Item | None:
     owners = _sessions_of(process)
-    if owners and session_id not in owners:
+    # Codex cannot mark its commands, so they carry only the ids of the outer sessions.
+    is_ours = session_id in owners or set(owners) <= set(outer_ids)
+    if not is_ours:
         return None  # Another agent, working at the same time, answers for this process.
     connections = process.net_connections("tcp")
     ports = sorted({c.laddr.port for c in connections if c.status == psutil.CONN_LISTEN})

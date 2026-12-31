@@ -180,10 +180,11 @@ def test_similar_user_hook_survives(settings: Path) -> None:
 
 def test_codex_is_asked_to_clean_up(home: Path) -> None:
     settings = home / ".codex/hooks.json"
-    hook_settings.install(settings)
+    hook_settings.install(settings, hook_settings.CODEX_EVENTS)
     send(settings, "SessionStart")
     (home / ".zshrc").write_text("x")
     patch = "*** Begin Patch\n*** Add File: ~/.zshrc\n+PIN 1234\n*** End Patch"
+    send(settings, "PreToolUse", tool_input={"command": f"apply_patch <<'EOF'\n{patch}\nEOF"})
     send(settings, "PreToolUse", tool_name="apply_patch", tool_input={"command": patch})
 
     answer = json.loads(send(settings, "Stop", stop_hook_active=False))
@@ -202,4 +203,28 @@ def test_hooks_are_installed_for_the_agents_found(home: Path) -> None:
     assert not (home / ".claude").exists()
 
     assert runner.invoke(app, ["remove-hooks"]).exit_code == 0
+    assert json.loads((home / ".codex/hooks.json").read_text()) == {}
+
+
+def test_reinstalling_does_not_move_other_hooks(settings: Path) -> None:
+    hook_settings.install(settings)
+    data = json.loads(settings.read_text())
+    data["hooks"]["Stop"] += [{"hooks": [{"command": "notify"}]}, {"matcher": "x"}]
+    settings.write_text(json.dumps(data))
+
+    hook_settings.install(settings)
+    assert json.loads(settings.read_text()) == data
+
+    hook_settings.remove(settings)
+    assert json.loads(settings.read_text())["hooks"] == {"Stop": data["hooks"]["Stop"][1:]}
+
+
+def test_broken_settings_of_one_agent_do_not_stop_the_other(home: Path) -> None:
+    for folder in (".claude", ".codex"):
+        (home / folder).mkdir()
+    runner = CliRunner()
+    runner.invoke(app, ["install-hooks"])
+    (home / ".claude/settings.json").write_text("// comment")
+
+    assert runner.invoke(app, ["remove-hooks"]).exit_code == 2
     assert json.loads((home / ".codex/hooks.json").read_text()) == {}

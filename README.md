@@ -54,7 +54,8 @@ Exit code 1 means you left something behind: clean it up or explain why it stays
 - Files that look secret are never stored, so they cannot be restored.
 - Changes made by you or other programs at the same time also show up.
 - It reports changes; it does not prevent them.
-- In Codex, processes that do not listen on a port are found only with `aftermath run -- codex`.
+- Codex does not mark what it starts. To find also processes without a port, start it with
+  `aftermath run -- codex --no-daemon`.
 - Everything stays on your computer, in `~/.local/state/aftermath`.
 
 ## Contributing

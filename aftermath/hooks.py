@@ -29,6 +29,7 @@ CODEX_EVENTS = {
 }
 
 
+_PATCH = re.compile(r"\*\*\* Begin Patch.*?(?:\*\*\* End Patch|\Z)", re.DOTALL)
 _PATCHED_FILE = re.compile(r"^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$", re.MULTILINE)
 
 
@@ -47,10 +48,9 @@ def on_session_start(session: Session, store: Store) -> None:
 def on_tool_use(session: Session, event: dict[str, Any]) -> None:
     tool_input = event.get("tool_input", {})
     action = tool_input.get("command") or tool_input.get("file_path")
-    if event.get("tool_name") == "apply_patch":
-        # The rest of a patch is file content, which must not be stored.
-        action = " ".join(_PATCHED_FILE.findall(action or ""))
     if action and session.folder.exists():
+        # A patch is mostly file content, which must not be stored, so only its paths are kept.
+        action = _PATCH.sub(lambda patch: " ".join(_PATCHED_FILE.findall(patch[0])), action)
         session.log_action(redact(action))
 
 

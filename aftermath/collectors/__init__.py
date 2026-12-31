@@ -18,7 +18,9 @@ def take_snapshot(store: Store, session_id: str, before: Snapshot | None = None)
     sources: dict[str, Callable[[], dict[str, Item]]] = {
         "files": lambda: files.collect(store),
         "autostart": lambda: autostart.collect(store),
-        "processes": lambda: processes.collect(session_id),
+        "processes": lambda: processes.collect(
+            session_id, outer_ids=store.session(session_id).load("nested") or ()
+        ),
         "docker": docker.collect_containers,
         "docker volumes": docker.collect_volumes,
         "worktrees": lambda: _collect_worktrees(snapshot, before),
