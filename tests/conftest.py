@@ -12,6 +12,7 @@ from aftermath.storage import Store
 FAKE_TOOLS = {
     "brew": 'for arg; do last=$arg; done; cat "$HOME/fake/brew$last" 2>/dev/null; exit 0',
     "npm": 'cat "$HOME/fake/npm" 2>/dev/null || echo "{}"',
+    "pnpm": 'test "$*" = "ls -g --json" || exit 1; cat "$HOME/fake/pnpm" 2>/dev/null || echo "[]"',
     "uv": 'cat "$HOME/fake/uv" 2>/dev/null; exit 0',
     "pipx": 'cat "$HOME/fake/pipx" 2>/dev/null; exit 0',
     "cargo": 'test "$*" = "install --list" || exit 1; cat "$HOME/fake/cargo" 2>/dev/null; exit 0',
