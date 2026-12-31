@@ -7,6 +7,7 @@ import re
 from fnmatch import fnmatch
 from pathlib import Path
 
+SECRET_FOLDERS = ("*credential*", "*secret*", "*token*")
 SECRET_FILES = (
     ".env*",
     ".netrc",
@@ -19,9 +20,8 @@ SECRET_FILES = (
     "*.key",
     "*.p12",
     "*.pem",
-    "*credential*",
-    "*secret*",
-    "*token*",
+    "*passw*",
+    *SECRET_FOLDERS,
 )
 
 # Secrets that are recognisable on their own.
@@ -40,44 +40,75 @@ SECRET_VALUES = (
     r"\bpypi-[A-Za-z0-9_-]{20,}",  # PyPI
     r"\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}",  # SendGrid
     r"-----BEGIN [A-Z ]{0,30}PRIVATE KEY",
-    r"(?<=://)[^/\s:@]{0,200}:[^/\s@]+(?=@)",  # https://<user:password>@host
+    # https://<user:password>@host, but not https://host:8080/@scope
+    r"(?<=://)[^/\s:@]{0,200}:(?!\d{1,5}[/?#])[^\s\"']{0,500}(?=@)",
 )
 
 SECRET_NAME = (
-    r"(?:api_?key|access_?key|private_?key|secret|token|password|passwd|passphrase)[\w-]{0,64}"
+    r"(?:(?:api|access|private)[_-]?key|secret|token|password|passwd|passphrase)[\w-]{0,64}"
 )
 
 # What comes right before a secret.
 SECRET_PREFIXES = (
     SECRET_NAME + r"\\?[\"']?(?:\s*[=:]\s*|\s+)",  # API_KEY=, "token":, --password
+    r"--[\w-]{0,64}" + SECRET_NAME + r"[\"']\s*,\s*",  # "--api-key", in a list of arguments
+    SECRET_NAME + r"</(?:key|string)>\s{0,200}<string>",  # LaunchAgents
+    r"<[\w.:-]{0,64}" + SECRET_NAME + ">",  # <password>
+    r"(?-i:[A-Z0-9]_KEY)[\"']?\s*[=:]\s*",  # OPENAI_KEY=, but not sort_key=
     r"(?:pass|pwd)[\"']?\s*[=:]\s*",  # DB_PASS=, MYSQL_PWD=, pass =
     r"authorization[\"']?\s*[=:]\s*[\"']?(?:\w+\s+)?",  # Authorization: Basic
+    r"\bbearer\s+(?=[^\s\d]{0,200}\d)",  # A token has digits, unlike the word after "bearer".
+    r"\b_auth[\"']?(?:\s*[=:]\s*|\s+)",  # npm config set _auth
+    r"\bcurl\s(?:[^\n|;&]{0,200}?\s)?(?:-b\s*|--cookie[\s=])(?=[^\s=]{1,200}=)",
+    r"\bhttps?\s(?:[^\n|;&]{0,200}?\s)?(?:-a\s*|--auth[\s=])(?=[^\s:]{1,200}:)",  # HTTPie
     # curl -u user:password, but not docker run -u 1000:1000
-    r"\s(?:-[a-z]{0,5}u\s{0,8}|--user[\s=])(?=[^\s:=]{1,200}:)(?!\d+:\d+(?:\s|$))",
-    r"\bmysql\w*\s[^\n|;&]{0,200}?-p(?=\S)",  # mysql -ppassword
+    r"\s(?:-[a-z]{0,5}u\s{0,8}|--(?:proxy-)?user[\s=])(?=[^\s:=]{1,200}:)(?!\d+:\d+(?:\s|$))",
+    r"\b(?:mysql|mariadb)\w*\s(?:[^\n|;&]{0,200}?\s)?-p(?=\S)",  # mysql -ppassword
     r"\bsshpass\s+-p\s*",
-    r"\blogin\s[^\n|;&]{0,200}?-p\s+",  # docker login -p password
-    r"\bredis-cli\s[^\n|;&]{0,200}?-a\s+",
+    r"\blogin\s(?:[^\n|;&]{0,200}?\s)?-p\s*",  # docker login -p password
+    r"\bredis-cli\s(?:[^\n|;&]{0,200}?\s)?-a\s+",
 )
 QUOTED = r"\\\"[^\"]*\"|\"(?:\\.|[^\"\\])*\"|'[^']*'"
 # The shell joins quoted pieces: 'it'"'"'s' is one value.
-VALUE = rf"(?:{QUOTED})(?:{QUOTED}|[^\s\"',}}])*|[^\s\"']+"
+# In a value that starts without quotes, a quote may also close the text around it: 'TOKEN=x' 'y'.
+JOINED = r"(?![\"'][\s,;)\]}])" + f"(?:{QUOTED})"
+VALUE = (
+    rf"(?:{QUOTED})(?:{QUOTED}|[^\s\"',}}])*"
+    rf"|[^\s\"'](?:\\ |[^\s\"']|{JOINED})*"
+    r"|[\"'][^\s\"']+"  # The closing quote is missing.
+)
 
 _secret_value = re.compile("|".join(SECRET_VALUES))
 _after_prefix = re.compile(f"({'|'.join(SECRET_PREFIXES)})(?:{VALUE})", re.IGNORECASE)
 # '--password=two words' or '-ptwo words'
+_cookies = re.compile(r"(\bcookie:\s*)[^\"'\n]+", re.IGNORECASE)
+_piped = re.compile(
+    r"(\b(?:echo|printf)\s)[^\n|]{1,500}(?=\|[^\n|]{0,200}--(?:password-stdin|with-token))"
+)
 _quoted_option = re.compile(rf"('--?[\w-]{{0,64}}{SECRET_NAME}=|'-p)[^']*", re.IGNORECASE)
 
 
 def is_secret_file(path: Path, content: bytes) -> bool:
-    if any(fnmatch(path.name.lower(), pattern) for pattern in SECRET_FILES):
+    # A link may have a harmless name.
+    if any(_matches(name, SECRET_FILES) for name in (path.name, path.resolve().name)):
         return True
-    text = content.decode("utf-8", errors="replace")
+    home = Path.home()
+    folders = path.parent.relative_to(home).parts if path.is_relative_to(home) else ()
+    if any(_matches(folder, SECRET_FOLDERS) for folder in folders):
+        return True
+    # Without the zero bytes, UTF-16 can be searched too.
+    text = content.replace(b"\0", b"").decode("utf-8", errors="replace")
     return bool(_secret_value.search(text) or _after_prefix.search(text))
+
+
+def _matches(name: str, patterns: tuple[str, ...]) -> bool:
+    return any(fnmatch(name.lower(), pattern) for pattern in patterns)
 
 
 def redact(text: str) -> str:
     """Replace secret values with `***` and keep the rest of the text."""
     text = _secret_value.sub("***", text)
+    text = _cookies.sub(r"\1***", text)
+    text = _piped.sub(r"\1*** ", text)
     text = _quoted_option.sub(r"\1***", text)
     return _after_prefix.sub(r"\1***", text)
