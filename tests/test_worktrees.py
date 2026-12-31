@@ -68,6 +68,12 @@ def test_broken_repository_is_not_treated_as_empty(project: Path, store: Store) 
     assert compare(before, after) == []
 
 
+def test_repository_that_git_refuses_to_read_is_reported(project: Path, store: Store) -> None:
+    (project / ".git/config").write_text("[broken")
+
+    assert "worktrees" in take_snapshot(store, "test").unavailable
+
+
 def test_check_names_the_worktree_and_undo_keeps_it(project: Path) -> None:
     def aftermath(*arguments: str) -> str:
         return CliRunner().invoke(app, arguments).output

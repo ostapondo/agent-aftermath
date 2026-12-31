@@ -165,6 +165,7 @@ def test_check_does_not_claim_clean_when_a_source_is_broken(home: Path) -> None:
 
     assert "npm" in output
     assert "Clean" not in output
+    assert "Nothing changed" not in aftermath("diff")
 
 
 def test_undo_without_questions_needs_a_session() -> None:
