@@ -206,3 +206,14 @@ def test_process_that_ends_while_it_is_read_is_skipped(monkeypatch: pytest.Monke
     monkeypatch.setattr(psutil.Process, "net_connections", lambda *_: fail(psutil.Process()))
 
     assert processes.collect("mine") == {}
+
+
+def test_codex_folder_behind_a_link_is_listed_once(
+    home: Path, store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (home / ".codex").mkdir()
+    (home / ".codex/AGENTS.md").write_text("x")
+    (home / "link").symlink_to(home / ".codex")
+    monkeypatch.setenv("CODEX_HOME", str(home / "link"))
+
+    assert list(take_snapshot(store, "test").sources["files"]) == ["~/.codex/AGENTS.md"]

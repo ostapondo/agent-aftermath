@@ -305,6 +305,7 @@ def test_change_that_the_agent_brings_back_is_reported_again(home: Path) -> None
     assert send(settings, "Stop", stop_hook_active=False) == ""
 
     send(settings, "PreToolUse", tool_input={"command": "echo x > ~/.zshrc"})
+    assert send(settings, "Stop", stop_hook_active=True) == ""
     assert "~/.zshrc" in send(settings, "Stop", stop_hook_active=False)
 
 
@@ -370,7 +371,7 @@ def test_reading_with_an_mcp_tool_is_no_evidence(home: Path, settings: Path) -> 
     assert Store().session("abc-123").actions() == []
 
     command = {"command": ["sed", {"content": "PIN 1234"}, "x"]}
-    send(settings, "PostToolUse", tool_name="mcp__fs__search_and_replace", tool_input=command)
+    send(settings, "PostToolUse", tool_name="mcp__fs__searchAndReplace", tool_input=command)
     move = {"source": f"{home}/secret", "destination": f"{home}/.zshrc"}
     send(settings, "PostToolUse", tool_name="mcp__my_fs__move_file", tool_input=move)
     assert Store().session("abc-123").actions() == [
@@ -381,7 +382,39 @@ def test_reading_with_an_mcp_tool_is_no_evidence(home: Path, settings: Path) -> 
 
 @pytest.mark.parametrize("events", [hook_settings.CLAUDE_EVENTS, hook_settings.CODEX_EVENTS])
 def test_hooks_run_for_mcp_tools(events: dict[str, str | None]) -> None:
+    assert "PostToolUseFailure" in hook_settings.CLAUDE_EVENTS
     for matcher in filter(None, events.values()):
         assert re.search(matcher, "mcp__files__edit")
         assert re.search(matcher, "Bash")
         assert not re.search(matcher, "TodoWrite")
+
+
+def test_unknown_session_is_left_alone(settings: Path) -> None:
+    hook_settings.install(settings)
+
+    assert send(settings, "Stop") == ""
+
+
+def test_diff_shows_the_state_at_the_end_of_the_task(home: Path, settings: Path) -> None:
+    hook_settings.install(settings)
+    send(settings, "SessionStart")
+    for name in (".zshrc", ".npmrc"):
+        (home / name).write_text("x")
+        send(settings, "PostToolUse", tool_input={"command": f"echo x > ~/{name}"})
+        send(settings, "Stop")
+    (home / ".npmrc").unlink()
+
+    assert "~/.npmrc" in CliRunner().invoke(app, ["diff"]).output
+
+
+def test_known_package_is_no_news_after_its_source_was_broken(home: Path, settings: Path) -> None:
+    hook_settings.install(settings)
+    send(settings, "SessionStart")
+    packages = '{"dependencies": {"eslint": {"version": "9.0.0"}}}'
+    for output in (packages, "broken"):
+        (home / "fake/npm").write_text(output)
+        assert "npm" in send(settings, "Stop")
+    (home / "fake/npm").write_text(packages)
+    send(settings, "PostToolUse", tool_input={"command": "eslint ."})
+
+    assert send(settings, "Stop") == ""
