@@ -26,7 +26,10 @@ def is_file(change: Change) -> bool:
 def obstacle(change: Change) -> str | None:
     """Return why this file cannot be undone safely, or None if it can."""
     path = _path(change)
-    if files.describe(path) != change.after:
+    current = files.describe(path)
+    if current is None and change.before is None:
+        return "it is already gone"
+    if current != change.after:
         return "it changed again after the session"
     folder = path.parent
     if folder.is_relative_to(Path.home()):
@@ -69,7 +72,7 @@ def command_for(change: Change) -> str | None:
     """Return a command that undoes a change which is not a file, if there is one."""
     if change.source == "processes" and change.after and change.after["from_agent"]:
         return f"kill {change.after['pid']}"
-    if change.name == "crontab":
+    if change.source == "autostart" and change.name == "crontab":
         return "crontab -e"
     if change.source == "worktrees" and change.kind == "added":
         return f"git worktree remove {shlex.quote(change.name)}"
@@ -88,11 +91,13 @@ def _path(change: Change) -> Path:
 def _forget(change: Change, session: Session) -> None:
     """Update the saved end state, so that later reports no longer show this change."""
     after = session.snapshot("after")
-    if after is None:
+    if after is None or change.source not in after.sources:
         return
     items = after.sources[change.source]
     if change.before is None:
-        items.pop(change.name, None)
+        # The files behind a link disappear together with it.
+        for name in [n for n in items if n == change.name or n.startswith(f"{change.name}/")]:
+            del items[name]
     else:
         items[change.name] = change.before
     session.save_snapshot("after", after)

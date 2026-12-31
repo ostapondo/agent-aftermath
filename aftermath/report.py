@@ -1,6 +1,7 @@
 """Describe changes, for a person or for an agent."""
 
 import difflib
+import re
 
 from rich.console import Console, Group
 from rich.table import Table
@@ -17,6 +18,9 @@ def show(console: Console, changes: list[Change], unreadable: dict[str, str]) ->
         console.print("Nothing changed outside the project.", style="green")
     for source in dict.fromkeys(change.source for change in changes):
         table = Table.grid(padding=(0, 2))
+        table.add_column()
+        table.add_column(overflow="fold")  # Never cut a name: it is needed to find the thing.
+        table.add_column()
         for change in (change for change in changes if change.source == source):
             sign, color = _SIGNS[change.kind]
             table.add_row(Text(f"  {sign}", color), _title(change), Text(cause(change), "dim"))
@@ -54,10 +58,18 @@ def patch(change: Change, store: Store) -> str:
     old, new = _content(change.before, store), _content(change.after, store)
     if old is None or new is None:
         return ""
-    old_name, new_name = f"before {change.name}", f"after {change.name}"
-    return "\n".join(
-        difflib.unified_diff(old.splitlines(), new.splitlines(), old_name, new_name, lineterm="")
+    name = printable(change.name)
+    if old != new and old.splitlines() == new.splitlines():
+        return f"{name}: only the ends of lines changed"
+    lines = difflib.unified_diff(
+        old.splitlines(), new.splitlines(), f"before {name}", f"after {name}", lineterm=""
     )
+    return "\n".join(map(printable, lines))
+
+
+def printable(text: str) -> str:
+    """Show control characters as text, because they could rewrite what is on the screen."""
+    return re.sub(r"[\x00-\x08\x0a-\x1f\x7f-\x9f]", lambda found: ascii(found[0])[1:-1], text)
 
 
 def _line(change: Change) -> str:
@@ -79,22 +91,26 @@ def cause(change: Change) -> str:
 
 
 def _title(change: Change) -> Text:
+    return Text(printable(_describe(change)))
+
+
+def _describe(change: Change) -> str:
     old, new = change.before or {}, change.after or {}
     if change.source == "processes":
         ports = "".join(f" :{port}" for port in new["ports"])
-        return Text(f"{_command(new['command'])}{ports} (pid {new['pid']})")
+        return f"{_command(new['command'])}{ports} (pid {new['pid']})"
     if "version" in {**old, **new}:
         versions = " -> ".join(item["version"] for item in (old, new) if item)
-        return Text(f"{change.name} {versions}")
+        return f"{change.name} {versions}"
     if change.source == "docker":
         item = new or old
         ports = f", ports {item['ports']}" if item["ports"] else ""
-        return Text(f"{change.name} [{item['image']}] {item['state']}{ports}")
+        return f"{change.name} [{item['image']}] {item['state']}{ports}"
     if change.source == "worktrees":
         item = new or old
         warning = ", has uncommitted changes" if item["uncommitted"] else ""
-        return Text(f"{change.name} [{item['branch'] or 'no branch'}]{warning}")
-    return Text(change.name)
+        return f"{change.name} [{item['branch'] or 'no branch'}]{warning}"
+    return change.name
 
 
 def _command(command: str) -> str:
@@ -104,7 +120,7 @@ def _command(command: str) -> str:
 
 
 def _shorten(text: str, limit: int = 70) -> str:
-    line = " ".join(text.split())
+    line = printable(" ".join(text.split()))
     return line if len(line) <= limit else f"{line[: limit - 1]}…"
 
 
@@ -113,4 +129,7 @@ def _content(item: Item | None, store: Store) -> str | None:
         return ""
     if not item.get("backup"):
         return None
-    return store.backup(item["sha256"]).decode("utf-8", errors="replace")
+    try:
+        return store.backup(item["sha256"]).decode("utf-8", errors="replace")
+    except FileNotFoundError:
+        return None  # Somebody cleaned up the store.

@@ -1,7 +1,9 @@
 """The `aftermath` command."""
 
+import io
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -28,8 +30,9 @@ app = typer.Typer(
     add_completion=False,
     pretty_exceptions_enable=False,
 )
-console = Console()
-errors = Console(stderr=True)
+# Names and commands must stay whole when they are copied or read by a script.
+console = Console(soft_wrap=True)
+errors = Console(stderr=True, soft_wrap=True)
 
 SessionId = Annotated[str | None, typer.Argument(help="Session id. Default: the latest one.")]
 
@@ -48,6 +51,10 @@ def run(context: typer.Context) -> None:
     """Run an agent and show what it left behind: aftermath run -- claude."""
     if not context.args:
         raise typer.BadParameter("add a command, for example: aftermath run -- claude")
+    if shutil.which(context.args[0]) is None:
+        # A session of an agent that never ran would hide the latest real one.
+        errors.print(f"Cannot run {context.args[0]}: program not found", markup=False)
+        raise typer.Exit(127)
     store = Store()
     session = store.new_session()
     before = take_snapshot(store, session.id)
@@ -119,18 +126,25 @@ def undo_changes(
             raise typer.BadParameter("this session has not ended, so --yes may undo your own edits")
         console.print("This session has not ended, so your own later edits are listed too.")
     after = end or take_snapshot(store, session.id, before)
+    failed = False
     for change in compare(before, after, session.actions()):
         if undo.is_file(change):
-            _undo_file(change, store, session, dry_run=dry_run, ask=not yes)
+            failed |= not _undo_file(change, store, session, dry_run=dry_run, ask=not yes)
         elif command := undo.command_for(change):
-            console.print(f"By hand: {command}", markup=False)
+            console.print(f"By hand: {report.printable(command)}", markup=False)
+    if failed:
+        raise typer.Exit(1)
 
 
 @app.command("list")
 def list_sessions() -> None:
     """List saved sessions, newest first."""
     for session in Store().sessions():
-        before = session.snapshot("before")
+        try:
+            before = session.snapshot("before")
+        except ValueError as error:
+            errors.print(str(error), markup=False)
+            continue
         if before:
             started = time.strftime("%Y-%m-%d %H:%M", time.localtime(before.created_at))
             console.print(f"{started}  {session.id}", highlight=False)
@@ -169,6 +183,10 @@ def remove_hooks() -> None:
 
 
 def main() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            # File names on Linux may hold bytes that are not valid text.
+            stream.reconfigure(errors="backslashreplace")
     app()
 
 
@@ -199,24 +217,27 @@ def _run_agent(command: list[str], session_id: str) -> int:
     return code if code >= 0 else 128 - code
 
 
-def _undo_file(change: Change, store: Store, session: Session, *, dry_run: bool, ask: bool) -> None:
+def _undo_file(change: Change, store: Store, session: Session, *, dry_run: bool, ask: bool) -> bool:
+    """Return False if undoing the file failed."""
+    name = report.printable(change.name)
     if reason := undo.obstacle(change):
-        console.print(f"Skipped {change.name}: {reason}.", markup=False)
-        return
-    question = f"{'Move to trash' if change.before is None else 'Restore'} {change.name}"
+        console.print(f"Skipped {name}: {reason}.", markup=False)
+        return True
+    question = f"{'Move to trash' if change.before is None else 'Restore'} {name}"
     if cause := report.cause(change):
         question += f" ({cause})"
     if dry_run:
         console.print(f"Would do: {question}", markup=False)
-        return
+        return True
     if ask and not typer.confirm(f"{question}?"):
-        return
+        return True
     try:
         undo.undo(change, store, session)
     except (undo.UndoError, OSError) as error:
-        errors.print(f"Could not undo {change.name}: {error}", markup=False)
-    else:
-        console.print(f"Undone: {change.name}", markup=False)
+        errors.print(f"Could not undo {name}: {error}", markup=False)
+        return False
+    console.print(f"Undone: {name}", markup=False)
+    return True
 
 
 def _open(store: Store, session_id: str | None) -> tuple[Session, Snapshot]:
@@ -229,9 +250,10 @@ def _open(store: Store, session_id: str | None) -> tuple[Session, Snapshot]:
         session_id = latest.id
     try:
         session = store.session(session_id)
+        before = session.snapshot("before")
+        session.snapshot("after")  # Find out now whether it is damaged.
     except ValueError as error:
         raise typer.BadParameter(str(error)) from error
-    before = session.snapshot("before")
     if before is None:
         raise typer.BadParameter(f"no session {session_id!r}; see `aftermath list`")
     return session, before

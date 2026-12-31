@@ -40,8 +40,10 @@ def install(settings_file: Path, events: dict[str, str | None] = CLAUDE_EVENTS) 
 
 
 def remove(settings_file: Path) -> None:
-    if settings_file.exists():
-        _write(settings_file, _without_our_hooks(_read(settings_file)))
+    settings = _read(settings_file)
+    cleaned = _without_our_hooks(settings)
+    if cleaned != settings:
+        _write(settings_file, cleaned)
 
 
 def _read(settings_file: Path) -> dict[str, Any]:

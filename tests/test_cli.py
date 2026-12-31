@@ -1,6 +1,7 @@
 import json
 import os
 import signal
+import subprocess
 import sys
 from pathlib import Path
 
@@ -8,6 +9,7 @@ import pytest
 from typer.testing import CliRunner
 
 from aftermath.cli import app
+from aftermath.models import Snapshot
 from aftermath.storage import Store
 
 
@@ -67,8 +69,13 @@ def test_run_finds_a_server_left_behind() -> None:
     assert "http.server" in servers[0]["command"]
 
 
-def test_run_with_unknown_program() -> None:
+def test_run_with_unknown_program_does_not_hide_the_latest_session() -> None:
+    aftermath("snap")
+    session = latest()
+
     aftermath("run", "--", "no-such-agent", code=127)
+
+    assert latest() == session
 
 
 def test_helpful_error_without_sessions() -> None:
@@ -218,3 +225,109 @@ def test_undo_reaches_a_codex_folder_outside_home(
     assert not (folder / "AGENTS.md").exists()
     trashed = [path.name for path in home.rglob("trash/**/*") if path.is_file()]
     assert sorted(trashed) == ["AGENTS.md", "config.toml"]
+
+
+def test_long_lines_stay_whole(home: Path) -> None:
+    package, folder, line = "p" * 90, "f" * 90, "word " * 40
+    script = f"echo '{package} 1' > ~/fake/brew--formula; echo '{line}' > ~/.zshrc"
+    aftermath("run", "--", "sh", "-c", f"{script}; mkdir ~/.config; echo x > ~/.config/{folder}")
+
+    output = aftermath("diff", "--patch")
+
+    assert f"+{line}\n" in output
+    # A name in the table may continue on the next line, but it is never cut.
+    assert output.partition("---")[0].count("f") >= 90
+    assert f"brew uninstall {package}\n" in aftermath("undo", latest(), "--dry-run")
+
+
+def test_patch_without_the_stored_copy(home: Path) -> None:
+    (home / ".zshrc").write_text("old")
+    aftermath("snap")
+    (home / ".zshrc").write_text("new")
+    for backup in (Store().root / "backups").iterdir():
+        backup.unlink()
+
+    assert "~/.zshrc" in aftermath("diff", "--patch")
+
+
+def test_undo_forgets_the_files_behind_a_new_link(home: Path) -> None:
+    (home / "shared").mkdir()
+    (home / "shared/init.lua").write_text("x")
+    (home / ".config").mkdir()
+    (home / ".config/untouched").write_text("x")
+    aftermath("run", "--", "sh", "-c", "ln -s ~/shared ~/.config/nvim; echo x > ~/.config/nvimrc")
+
+    output = aftermath("undo", latest(), "--yes")
+
+    assert "init.lua: it is already gone" in output
+    assert "Nothing changed" in aftermath("diff")
+    assert (home / "shared/init.lua").exists()
+    assert not (home / ".config/nvim").is_symlink()
+
+
+def test_failed_undo_is_not_a_success(home: Path) -> None:
+    folder = home / ".ssh"
+    folder.mkdir()
+    (folder / "config").write_text("old")
+    aftermath("run", "--", "sh", "-c", "echo new > ~/.ssh/config; echo x > ~/.zshrc")
+    folder.chmod(0o500)
+
+    output = aftermath("undo", latest(), "--yes", code=1)
+
+    folder.chmod(0o700)
+    assert "Could not undo ~/.ssh/config" in output
+    assert not (home / ".zshrc").exists()
+
+
+def test_undo_works_when_the_saved_end_could_not_read_files(home: Path) -> None:
+    aftermath("snap")
+    session = Store().sessions()[0]
+    session.save_snapshot("after", Snapshot(0, {}, {"files": "too many"}))
+    session.save("progress", {"actions": 0})
+    session.log_action("echo x > ~/.zshrc")
+    (home / ".zshrc").write_text("x")
+
+    result = CliRunner().invoke(app, ["undo", session.id], input="y\n")
+
+    assert "Undone: ~/.zshrc" in result.output
+
+
+def test_file_names_that_are_not_text_can_be_printed() -> None:
+    aftermath("snap")
+    item = {"link": "x"}
+    Store().sessions()[0].save_snapshot("after", Snapshot(0, {"files": {"~/a\udcff": item}}))
+
+    result = subprocess.run(
+        [sys.executable, "-m", "aftermath", "diff"],
+        env={**os.environ, "PYTHONIOENCODING": "utf-8:strict"},
+        capture_output=True,
+        text=True,
+    )
+
+    assert "~/a\\udcff" in result.stdout, result.stderr
+
+
+def test_damaged_session_does_not_hide_the_others() -> None:
+    aftermath("snap")
+    good = latest()
+    aftermath("snap")
+    damaged = Store().sessions()[0]
+    (damaged.folder / "before.json").write_text("{")
+
+    output = aftermath("list")
+
+    assert good in output
+    assert f"session {damaged.id} is damaged" in output
+    assert "is damaged" in " ".join(aftermath("diff", damaged.id, code=2).split())
+
+
+def test_patch_shows_what_cannot_be_seen(home: Path) -> None:
+    (home / ".zshrc").write_text("a\n")
+    aftermath("snap")
+    (home / ".zshrc").write_bytes(b"a\r\n")
+    (home / ".bashrc").write_text("\x1b[2Jhidden")
+
+    output = aftermath("diff", "--patch")
+
+    assert "~/.zshrc: only the ends of lines changed" in output
+    assert r"+\x1b[2Jhidden" in output
