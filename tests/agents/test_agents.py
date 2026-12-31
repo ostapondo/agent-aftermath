@@ -165,6 +165,20 @@ def test_linked_settings_stay_a_link(agent: Agent, home: Path) -> None:
     assert "aftermath.hooks" in target.read_text()
 
 
+def test_xdg_folder_is_used_and_watched(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    agent = replace(CLAUDE_CODE, id="x", folder="~/.config/x", folder_variable="X_HOME")
+    monkeypatch.setitem(AGENTS, "x", agent)
+    assert agent.current_folder() == home / ".config/x"
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / "moved"))
+    assert agent.current_folder() == home / "moved/x"
+    assert f"{home}/moved/x/settings.json" in watched()
+    assert CLAUDE_CODE.current_folder() == home / ".claude"
+
+    monkeypatch.setenv("X_HOME", str(home / "own"))
+    assert agent.current_folder() == home / "own"
+
+
 def test_hook_with_an_id_uses_the_words_of_its_agent(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], home: Path
 ) -> None:

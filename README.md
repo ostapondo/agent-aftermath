@@ -45,6 +45,7 @@ New sessions of these agents now check themselves after every task:
 | Qwen Code | not yet | |
 | Factory Droid | not yet | |
 | Gemini CLI | not yet | Works only in folders that you trust: type `/permissions` |
+| OpenCode | not yet | Needs version 2.4 or newer |
 
 **Another agent, or no hooks?** Run it through `aftermath`:
 
@@ -95,8 +96,8 @@ Exit code 1 means you left something behind: clean it up or explain why it stays
 - Changes made by you or other programs at the same time also show up.
 - Files that look secret, are over 1 MB or are behind a linked folder cannot be restored.
 - Some processes without a port are missed: macOS hides who started its own programs, such as
-  `sleep`, and most agents do not mark what they start. `aftermath run -- <agent>` helps; for Codex,
-  add `--no-daemon`.
+  `sleep`, and most agents do not pass the mark of `aftermath` on to them. For these, use
+  `aftermath run -- <agent>`, with Codex as `aftermath run -- codex --no-daemon`.
 
 ## Contributing
 
