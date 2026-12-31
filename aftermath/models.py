@@ -9,6 +9,8 @@ from typing import Any, Literal
 #   crontab           sha256
 #   processes         pid, command, ports, started_at, from_agent
 #   packages          version
+#   pip               version, python
+#   downloads         nothing
 #   docker            id, image, state, ports
 #   docker volumes    driver
 #   worktrees         branch, uncommitted
@@ -33,8 +35,12 @@ class Snapshot:
     unavailable: dict[str, str] = field(default_factory=dict)
     # The git folder of the project, if it has one.
     repository: str | None = None
+    # Where the session started. A project may become a repository only during the session.
+    folder: str | None = None
     # A later version may watch more files, and those would look like new ones in this session.
     watched: list[str] | None = None
+    # The same for sources. Version 0.0.1 did not save it.
+    known_sources: list[str] | None = None
     # Version 0.0.1 saved this instead of the watched files.
     codex_folder: str | None = None
 
@@ -51,7 +57,11 @@ class Change:
 
     @property
     def key(self) -> str:
-        return f"{self.source}:{self.kind}:{self.name}"
+        name = self.name
+        if self.source == "processes" and self.after:
+            # Something that restarts all the time must not look new each time.
+            name = f"{self.after['command']} {self.after['ports']}"
+        return f"{self.source}:{self.kind}:{name}"
 
     @property
     def digest(self) -> str | None:

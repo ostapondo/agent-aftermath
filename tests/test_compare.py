@@ -4,7 +4,7 @@ import pytest
 
 from aftermath.collectors import files
 from aftermath.compare import compare, unreadable_sources
-from aftermath.models import Item, Snapshot
+from aftermath.models import Change, Item, Snapshot
 from aftermath.storage import Store
 
 
@@ -121,3 +121,12 @@ def test_source_that_was_broken_only_before_is_reported() -> None:
     before, after = Snapshot(100, {}, {"npm": "broken"}), packages(a="1")
 
     assert unreadable_sources(before, after) == {"npm": "broken"}
+
+
+def test_process_that_restarts_is_the_same_thing() -> None:
+    first, second = (
+        Change("processes", f"{pid}@1", "added", None, {"command": "node a.js", "ports": [80]})
+        for pid in (1, 2)
+    )
+
+    assert first.key == second.key

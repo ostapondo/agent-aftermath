@@ -7,11 +7,57 @@ from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 from aftermath.agents import AGENTS
-from aftermath.models import CollectorError, Item, Snapshot
+from aftermath.collectors.folders import short_name
+from aftermath.models import Item, Snapshot
 from aftermath.secrets import is_secret_file
 from aftermath.storage import Store
 
 WATCHED = (
+    "~/.zshrc",
+    "~/.zprofile",
+    "~/.zshenv",
+    "~/.zlogin",
+    "~/.bashrc",
+    "~/.bash_profile",
+    "~/.bash_login",
+    "~/.profile",
+    "~/.gitconfig",
+    "~/.npmrc",
+    "~/.pypirc",
+    "~/.ssh/config",
+    "~/.ssh/authorized_keys",
+    "~/.config",
+    "~/.local/bin",
+    "~/bin",
+    # Programs installed by `go install`, `deno install` and `dart pub global activate`
+    "~/go/bin",
+    "~/.deno/bin",
+    "~/.pub-cache/bin",
+    # Settings of languages and their package managers
+    "~/.bunfig.toml",
+    "~/.yarnrc",
+    "~/.yarnrc.yml",
+    "~/.pip/pip.conf",
+    "~/Library/Application Support/pip/pip.conf",
+    "~/.condarc",
+    "~/.cargo/config.toml",
+    "~/Library/Application Support/go/env",
+    "~/.gemrc",
+    "~/.bundle/config",
+    "~/.m2/settings.xml",
+    "~/.gradle/gradle.properties",
+    "~/.gradle/init.d",
+    "~/.nuget/NuGet/NuGet.Config",
+    # Logins and clusters
+    "~/.netrc",
+    "~/.git-credentials",
+    "~/.aws/config",
+    "~/.aws/credentials",
+    "~/.docker/config.json",
+    "~/.kube/config",
+)
+# What version 0.0.1 watched.
+_FIRST_WATCHED = (
     "~/.zshrc",
     "~/.zprofile",
     "~/.zshenv",
@@ -27,10 +73,9 @@ WATCHED = (
     "~/.config",
     "~/.local/bin",
 )
-# What version 0.0.1 watched.
 _FIRST_AGENT_FILES = ("~/.claude/settings.json", "~/.claude/CLAUDE.md", "~/.cursor/mcp.json")
 _FIRST_CODEX_FILES = ("config.toml", "hooks.json", "AGENTS.md")
-_IGNORED_FOLDERS = {".git", "node_modules", "__pycache__", "cache", "Cache", "logs"}
+_IGNORED_FOLDERS = {".git", "node_modules", "vendor", "__pycache__", "cache", "Cache", "logs"}
 _MAX_BACKUP_BYTES = 1_000_000
 _MAX_FILES = 20_000
 
@@ -43,7 +88,9 @@ def watched() -> list[str]:
         for folder in dict.fromkeys([agent.default_folder(), agent.current_folder()])
         for name in agent.watched
     ]
-    return [*WATCHED, *of_agents]
+    go_folder = os.environ.get("GOPATH", "").split(os.pathsep)[0]
+    of_go = [str(Path(go_folder, "bin"))] if go_folder else []
+    return list(dict.fromkeys([*WATCHED, *of_go, *of_agents]))
 
 
 def watched_since(before: Snapshot) -> list[str]:
@@ -52,19 +99,27 @@ def watched_since(before: Snapshot) -> list[str]:
         return before.watched
     codex_folders = dict.fromkeys(["~/.codex", before.codex_folder or "~/.codex"])
     of_codex = [f"{folder}/{name}" for folder in codex_folders for name in _FIRST_CODEX_FILES]
-    return [*WATCHED, *_FIRST_AGENT_FILES, *of_codex]
+    return [*_FIRST_WATCHED, *_FIRST_AGENT_FILES, *of_codex]
 
 
 def collect(store: Store, watched: Iterable[str] = WATCHED) -> dict[str, Item]:
     items: dict[str, Item] = {}
     for name in watched:
-        for path in _files_in(Path(name).expanduser(), items):
-            item = describe(path, store)
-            if item is not None:
-                items[_short_name(path)] = item
-            if len(items) > _MAX_FILES:
-                # A link may lead to a huge folder, and hooks must stay fast.
-                raise CollectorError(f"more than {_MAX_FILES} files in {name}")
+        items |= _collect_one(name, store)
+    return items
+
+
+def _collect_one(name: str, store: Store) -> dict[str, Item]:
+    items: dict[str, Item] = {}
+    root = Path(name).expanduser()
+    for path in _files_in(root, items):
+        item = describe(path, store)
+        if item is not None:
+            items[short_name(path)] = item
+        if len(items) > _MAX_FILES:
+            # A link may lead to a huge folder, and hooks must stay fast.
+            reason = f"more than {_MAX_FILES} files"
+            return {short_name(root): {"link": None, "unreadable": reason, "too_many": True}}
     return items
 
 
@@ -109,7 +164,7 @@ def _files_in(root: Path, items: dict[str, Item]) -> Iterator[Path]:
         return
 
     def mark_unreadable(error: OSError) -> None:
-        items[_short_name(Path(error.filename))] = {"link": None, "unreadable": error.strerror}
+        items[short_name(Path(error.filename))] = {"link": None, "unreadable": error.strerror}
 
     # Links wait for their turn, so that a file is always listed under its real folder first.
     # Each one remembers only the folders on the way to it. Otherwise a new link to the same folder
@@ -134,9 +189,3 @@ def _is_folder(path: Path) -> bool:
         return path.is_dir()
     except OSError:
         return False  # describe() will report it as unreadable.
-
-
-def _short_name(path: Path) -> str:
-    if not path.is_relative_to(Path.home()):
-        return str(path)
-    return f"~/{path.relative_to(Path.home())}"

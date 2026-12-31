@@ -20,6 +20,8 @@ def compare(before: Snapshot, after: Snapshot, actions: Sequence[str] = ()) -> l
             if any(name == path or name.startswith(f"{path}/") for path in unreadable):
                 continue
             old, new = old_items.get(name), new_items.get(name)
+            if "vendor" in Path(name).parts and before.known_sources != after.known_sources:
+                continue  # Version 0.0.1 has listed these folders.
             kind = _kind(old, new)
             if kind is None:
                 continue
@@ -37,6 +39,8 @@ def unreadable_sources(before: Snapshot, after: Snapshot) -> dict[str, str]:
         old, new = _unreadable(before.sources[source]), _unreadable(after.sources[source])
         # A file that is never readable is not news, and nobody can act on it.
         reasons |= dict.fromkeys(sorted(old ^ new), "it was readable only once")
+        # But in a folder with too many files, there is a lot that nobody has looked at.
+        reasons |= {n: i["unreadable"] for n, i in after.sources[source].items() if "too_many" in i}
     return {**reasons, **before.unavailable, **after.unavailable}
 
 
@@ -44,8 +48,19 @@ def _unreadable(items: dict[str, Item]) -> set[str]:
     return {name for name, item in items.items() if "unreadable" in item}
 
 
+def is_same(old: Item | None, new: Item | None) -> bool:
+    """Tell whether two items are in the same state, whatever is known about their content."""
+    if old is None or new is None:
+        return old is new
+    # Another version of aftermath may have another opinion on what looks secret.
+    opinions = {"secret", "backup"}
+    return {k: v for k, v in old.items() if k not in opinions} == {
+        k: v for k, v in new.items() if k not in opinions
+    }
+
+
 def _kind(old: Item | None, new: Item | None) -> Kind | None:
-    if old == new:
+    if is_same(old, new):
         return None
     if old is None:
         return "added"
@@ -64,7 +79,12 @@ def _evidence(source: str, name: str, actions: Sequence[str]) -> str | None:
         # Commands usually name a worktree by a relative path, such as ../fix.
         name = Path(name).name
         actions = [action for action in actions if "worktree" in action]
+    if source == "pip":
+        name = name.partition(" ")[0]  # Without the folder it is in.
     # "~/.zshrc" may also be written as "$HOME/.zshrc" or "/Users/me/.zshrc".
-    pattern = re.compile(rf"(?<![\w@.-]){re.escape(name.removeprefix('~/'))}(?!\.?[\w-])")
+    words = re.escape(name.removeprefix("~/"))
+    if source == "pip":
+        words = words.replace(r"\-", "[-_.]")  # All the same to pip.
+    pattern = re.compile(rf"(?<![\w@.-]){words}(?!\.?[\w-])")
     home = str(Path.home())
     return next((a for a in reversed(actions) if pattern.search(a.replace(home, "~"))), None)

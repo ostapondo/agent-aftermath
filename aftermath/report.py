@@ -131,5 +131,5 @@ def _content(item: Item | None, store: Store) -> str | None:
         return None
     try:
         return store.backup(item["sha256"]).decode("utf-8", errors="replace")
-    except FileNotFoundError:
-        return None  # Somebody cleaned up the store.
+    except OSError:
+        return None  # Somebody cleaned up the store, or the copy is damaged.

@@ -50,3 +50,14 @@ def test_newest_session_comes_first(store: Store) -> None:
         os.utime(store.session(name).folder / "before.json", (moment, moment))
 
     assert [session.id for session in store.sessions()] == ["c", "a", "b"]
+
+
+def test_damaged_backup_is_never_restored_and_gets_repaired(store: Store) -> None:
+    digest = store.add_backup(b"alias a=b")
+    (store.root / "backups" / digest).write_bytes(b"")
+
+    with pytest.raises(OSError, match="damaged"):
+        store.backup(digest)
+
+    store.add_backup(b"alias a=b")
+    assert store.backup(digest) == b"alias a=b"

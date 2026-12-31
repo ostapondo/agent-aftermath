@@ -65,7 +65,10 @@ class Session:
 
     def snapshot(self, name: Literal["before", "after"]) -> Snapshot | None:
         data = self.load(name)
-        return Snapshot(**data) if data else None
+        try:
+            return Snapshot(**data) if data else None
+        except TypeError as error:  # For example, a newer version has saved it.
+            raise ValueError(f"session {self.id} is damaged: cannot use {name}.json") from error
 
     def log_action(self, action: str) -> None:
         descriptor = os.open(
@@ -92,7 +95,10 @@ class Session:
 
     def is_inside(self, session_id: str) -> bool:
         """Tell whether this session was started from within another one."""
-        return session_id in (self.load("nested") or [])
+        try:
+            return session_id in (self.load("nested") or [])
+        except ValueError:
+            return False  # A damaged session must not stop the work with the others.
 
 
 class Store:
@@ -125,9 +131,13 @@ class Store:
         """Store file content once and return its SHA-256, which is also its name."""
         digest = hashlib.sha256(content).hexdigest()
         path = self.root / "backups" / digest
-        if not path.exists():
+        # Only the size is compared, because this runs for every file in every check.
+        if not path.exists() or path.stat().st_size != len(content):
             write_atomic(path, content)
         return digest
 
     def backup(self, digest: str) -> bytes:
-        return (self.root / "backups" / digest).read_bytes()
+        content = (self.root / "backups" / digest).read_bytes()
+        if hashlib.sha256(content).hexdigest() != digest:
+            raise OSError("the stored copy is damaged")
+        return content

@@ -27,6 +27,7 @@ cat "$HOME/fake/npm" 2>/dev/null || echo "{}"
     "uv": 'test "$*" = "tool list" || exit 1; cat "$HOME/fake/uv" 2>/dev/null; exit 0',
     "pipx": 'test "$*" = "list --short" || exit 1; cat "$HOME/fake/pipx" 2>/dev/null; exit 0',
     "cargo": 'test "$*" = "install --list" || exit 1; cat "$HOME/fake/cargo" 2>/dev/null; exit 0',
+    "gem": 'test "$*" = "list --local" || exit 1; cat "$HOME/fake/gem" 2>/dev/null; exit 0',
     "docker": """
 [ -f "$HOME/fake/docker-error" ] && { cat "$HOME/fake/docker-error" >&2; exit 1; }
 case "$*" in
@@ -66,6 +67,9 @@ def home(tmp_path: Path, tools: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv("AFTERMATH_STORE", raising=False)
     monkeypatch.delenv("AFTERMATH_SESSION", raising=False)
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.delenv("BUN_INSTALL", raising=False)
+    monkeypatch.delenv("COMPOSER_HOME", raising=False)
+    monkeypatch.delenv("GOPATH", raising=False)
     monkeypatch.delenv("CODEX_HOME", raising=False)
     monkeypatch.delenv("QWEN_HOME", raising=False)
     monkeypatch.delenv("GEMINI_CLI_HOME", raising=False)

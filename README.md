@@ -7,7 +7,8 @@ The agent says "done", but outside the files of your project there may still be:
 - **processes**: a dev server that still runs and holds port 3000
 - **git worktrees**: forgotten copies of the project, some with uncommitted changes
 - **Docker**: containers and volumes from a test
-- **packages**: global installs from npm, Homebrew, uv and others
+- **packages**: global installs from npm, pip, Homebrew and others
+- **downloads**: versions of Node or Python, test browsers, AI models
 - **settings**: new lines in `~/.zshrc`, programs that start at login
 
 `git status` shows none of this. `aftermath` does:
@@ -78,9 +79,11 @@ Exit code 1 means you left something behind: clean it up or explain why it stays
 
 | | |
 |---|---|
-| Settings | shell, Git, npm, SSH, coding agents, `~/.config`, `~/.local/bin` |
+| Settings | shell, Git, SSH, coding agents, `~/.config`, package managers, logins to clouds and registries |
+| Programs | `~/.local/bin`, `~/bin`, and what Go, Deno and Dart install |
 | Autostart | LaunchAgents, systemd user units, cron |
-| Packages | Homebrew, npm, pnpm, uv, pipx, Cargo |
+| Packages | Homebrew, npm, pnpm, Yarn 1, Bun, pip, uv, pipx, Cargo, RubyGems, Composer, .NET tools |
+| Downloads | versions of Node, Python, Ruby, Rust, Java, Go and .NET from their version managers, browsers of Playwright and Puppeteer, models of Hugging Face and Ollama |
 | Docker | containers, volumes |
 | Git | worktrees of the project |
 | Processes | started by the agent, or listening on a port |
@@ -108,7 +111,11 @@ Exit code 1 means you left something behind: clean it up or explain why it stays
 
 - It checks the places above, not the whole disk, and it does not prevent changes.
 - Changes made by you or other programs at the same time also show up.
+- Folders named `vendor`, `node_modules`, `cache` or `logs` are left out.
+- Only the usual folders of version managers and downloads are checked, not those moved by a setting.
 - Files that look secret, are over 1 MB or are behind a linked folder cannot be restored.
+- A program that renames itself, such as the server of Next.js, is listed as "not known who started it"
+  on macOS, or missed if it has no port.
 - Some processes without a port are missed: macOS hides who started its own programs, such as
   `sleep`, and most agents do not pass the mark of `aftermath` on to them. For these, use
   `aftermath run -- <agent>`, with Codex as `aftermath run -- codex --no-daemon`.
