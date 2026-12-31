@@ -84,7 +84,8 @@ class Agent:
         default = self.default_folder()
         custom = os.environ.get(self.folder_variable) if self.folder_variable else None
         # Without links in the path, undo can tell that it still leads to the same place.
-        folder = Path(custom or default).resolve()
+        # Some agents expand "~" in the variable themselves.
+        folder = Path(custom or default).expanduser().resolve()
         return default if folder == default.resolve() else folder
 
     def hooks_path(self) -> Path:
