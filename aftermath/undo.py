@@ -11,6 +11,7 @@ from pathlib import Path
 
 from aftermath.collectors import files, python_packages
 from aftermath.collectors.packages import MANAGERS
+from aftermath.compare import is_same
 from aftermath.models import Change
 from aftermath.storage import Session, Store, write_atomic
 
@@ -24,7 +25,7 @@ def is_file(change: Change) -> bool:
 
 
 def is_restored(change: Change) -> bool:
-    return change.before is not None and files.describe(_path(change)) == change.before
+    return change.before is not None and is_same(files.describe(_path(change)), change.before)
 
 
 def obstacle(change: Change) -> str | None:
@@ -33,7 +34,7 @@ def obstacle(change: Change) -> str | None:
     current = files.describe(path)
     if current is None and change.before is None:
         return "it is already gone"
-    if current != change.after:
+    if not is_same(current, change.after):
         return "it changed again after the session"
     folder = path.parent
     if folder.is_relative_to(Path.home()):

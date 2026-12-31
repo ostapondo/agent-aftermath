@@ -9,6 +9,7 @@ import pytest
 from typer.testing import CliRunner
 
 from aftermath.cli import app
+from aftermath.collectors import _FIRST_SOURCES
 from aftermath.models import Snapshot
 from aftermath.storage import Store
 
@@ -390,3 +391,20 @@ def test_session_of_a_newer_version_is_reported_not_a_crash() -> None:
     session.save("before", {**session.load("before"), "invented_later": 1})
 
     assert "is damaged" in " ".join(aftermath("check", session.id, code=2).split())
+
+
+def test_another_opinion_on_secrets_is_no_change(home: Path) -> None:
+    (home / ".zshrc").write_text("old")
+    aftermath("snap")
+    session = Store().sessions()[0]
+    before = session.load("before")
+    before["sources"]["files"]["~/.zshrc"] |= {"secret": True, "backup": False}
+    before["sources"]["files"]["~/.config/x/vendor/a.lua"] = {"sha256": "x"}
+    # As saved by version 0.0.1.
+    before["known_sources"] = before["watched"] = None
+    before["sources"] = {k: v for k, v in before["sources"].items() if k in _FIRST_SOURCES}
+    session.save("before", before)
+    (home / "bin").mkdir()
+    (home / "bin/tool").write_text("not watched then")
+
+    assert "Clean" in aftermath("check")

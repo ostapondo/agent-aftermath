@@ -20,6 +20,8 @@ def compare(before: Snapshot, after: Snapshot, actions: Sequence[str] = ()) -> l
             if any(name == path or name.startswith(f"{path}/") for path in unreadable):
                 continue
             old, new = old_items.get(name), new_items.get(name)
+            if "vendor" in Path(name).parts and before.known_sources != after.known_sources:
+                continue  # Version 0.0.1 has listed these folders.
             kind = _kind(old, new)
             if kind is None:
                 continue
@@ -46,8 +48,19 @@ def _unreadable(items: dict[str, Item]) -> set[str]:
     return {name for name, item in items.items() if "unreadable" in item}
 
 
+def is_same(old: Item | None, new: Item | None) -> bool:
+    """Tell whether two items are in the same state, whatever is known about their content."""
+    if old is None or new is None:
+        return old is new
+    # Another version of aftermath may have another opinion on what looks secret.
+    opinions = {"secret", "backup"}
+    return {k: v for k, v in old.items() if k not in opinions} == {
+        k: v for k, v in new.items() if k not in opinions
+    }
+
+
 def _kind(old: Item | None, new: Item | None) -> Kind | None:
-    if old == new:
+    if is_same(old, new):
         return None
     if old is None:
         return "added"
