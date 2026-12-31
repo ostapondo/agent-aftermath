@@ -95,3 +95,29 @@ def test_new_link_to_a_watched_folder_removes_nothing(home: Path, store: Store) 
     after = Snapshot(200, {"files": files.collect(store)})
 
     assert {change.kind for change in compare(before, after)} == {"added"}
+
+
+def test_similar_name_is_no_evidence() -> None:
+    [change] = compare(packages(), packages(eslint="9"), ["cat eslint.config.js"])
+
+    assert change.evidence is None
+
+
+def test_new_link_to_a_known_folder_removes_nothing(home: Path, store: Store) -> None:
+    (home / "shared/deep").mkdir(parents=True)
+    (home / "shared/deep/f.txt").write_text("x")
+    (home / ".config").mkdir()
+    (home / ".config/m").symlink_to(home / "shared")
+    before = Snapshot(100, {"files": files.collect(store)})
+    for name in ("a", "b", "y", "z"):
+        (home / ".config" / name).symlink_to(home / "shared")
+        (home / ".config" / f"{name}-deep").symlink_to(home / "shared/deep")
+    after = Snapshot(200, {"files": files.collect(store)})
+
+    assert {change.kind for change in compare(before, after)} == {"added"}
+
+
+def test_source_that_was_broken_only_before_is_reported() -> None:
+    before, after = Snapshot(100, {}, {"npm": "broken"}), packages(a="1")
+
+    assert unreadable_sources(before, after) == {"npm": "broken"}

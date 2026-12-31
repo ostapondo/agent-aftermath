@@ -57,3 +57,10 @@ def test_error_names_the_program(home: Path, monkeypatch: pytest.MonkeyPatch) ->
 
     with pytest.raises(CollectorError, match=r"^broken failed: "):
         shell.run("broken")
+
+
+def test_program_that_hangs_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(shell, "_TIMEOUT_SECONDS", 0.1)
+
+    with pytest.raises(CollectorError, match="timed out"):
+        shell.run("sleep", "20")

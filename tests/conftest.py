@@ -3,6 +3,7 @@
 Nothing here may read or change the real settings of whoever runs the tests.
 """
 
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -10,16 +11,30 @@ import pytest
 from aftermath.storage import Store
 
 FAKE_TOOLS = {
-    "brew": 'for arg; do last=$arg; done; cat "$HOME/fake/brew$last" 2>/dev/null; exit 0',
-    "npm": 'cat "$HOME/fake/npm" 2>/dev/null || echo "{}"',
+    "brew": """
+test "$1 $2" = "list --versions" || exit 1
+cat "$HOME/fake/brew$3" 2>/dev/null; exit 0""",
+    "npm": """
+test "$*" = "ls -g --json --depth=0" || exit 1
+cat "$HOME/fake/npm" 2>/dev/null || echo "{}"
+[ ! -f "$HOME/fake/npm-warning" ]
+""",
     "pnpm": 'test "$*" = "ls -g --json" || exit 1; cat "$HOME/fake/pnpm" 2>/dev/null || echo "[]"',
-    "uv": 'cat "$HOME/fake/uv" 2>/dev/null; exit 0',
-    "pipx": 'cat "$HOME/fake/pipx" 2>/dev/null; exit 0',
+    "uv": 'test "$*" = "tool list" || exit 1; cat "$HOME/fake/uv" 2>/dev/null; exit 0',
+    "pipx": 'test "$*" = "list --short" || exit 1; cat "$HOME/fake/pipx" 2>/dev/null; exit 0',
     "cargo": 'test "$*" = "install --list" || exit 1; cat "$HOME/fake/cargo" 2>/dev/null; exit 0',
     "docker": """
 [ -f "$HOME/fake/docker-error" ] && { cat "$HOME/fake/docker-error" >&2; exit 1; }
+case "$*" in
+    'ps --all --format [{{json .Names}},{{json .ID}},'*',{{json .Ports}}]') ;;
+    'volume ls --format [{{json .Name}},{{json .Driver}}]') ;;
+    *) echo "unknown command: $*" >&2; exit 1 ;;
+esac
 cat "$HOME/fake/docker-$1" 2>/dev/null; exit 0""",
-    "crontab": 'cat "$HOME/fake/crontab" 2>/dev/null || { echo "no crontab for you" >&2; exit 1; }',
+    "crontab": """
+[ "$*" = "-l" ] || exit 1
+[ -f "$HOME/fake/crontab-error" ] && { cat "$HOME/fake/crontab-error" >&2; exit 1; }
+cat "$HOME/fake/crontab" 2>/dev/null || { echo "no crontab for you" >&2; exit 1; }""",
 }
 
 
@@ -30,6 +45,8 @@ def tools(tmp_path_factory: pytest.TempPathFactory) -> Path:
     for name, script in FAKE_TOOLS.items():
         (folder / name).write_text(f"#!/bin/sh\n{script}\n")
         (folder / name).chmod(0o755)
+        # The first start waits for that scan, which may take longer than our own time limit.
+        subprocess.run([folder / name], capture_output=True)
     return folder
 
 

@@ -104,10 +104,12 @@ def _files_in(root: Path, items: dict[str, Item]) -> Iterator[Path]:
     def mark_unreadable(error: OSError) -> None:
         items[_short_name(Path(error.filename))] = {"link": None, "unreadable": error.strerror}
 
-    visited = set()
     # Links wait for their turn, so that a file is always listed under its real folder first.
-    waiting = [root]
-    for start in waiting:
+    # Each one remembers only the folders on the way to it. Otherwise a new link to the same folder
+    # could take over the files of an older one, which would then look removed.
+    waiting: list[tuple[Path, set[Path]]] = [(root, set())]
+    for start, visited_before in waiting:
+        visited = set(visited_before)
         for folder, subfolders, files in os.walk(start, onerror=mark_unreadable):
             real_folder = Path(folder).resolve()
             if real_folder in visited:
@@ -116,7 +118,7 @@ def _files_in(root: Path, items: dict[str, Item]) -> Iterator[Path]:
             visited.add(real_folder)
             subfolders[:] = [name for name in subfolders if name not in _IGNORED_FOLDERS]
             links = [Path(folder, name) for name in subfolders if Path(folder, name).is_symlink()]
-            waiting += links
+            waiting += [(link, visited) for link in links]
             yield from (*(Path(folder, name) for name in files), *links)
 
 

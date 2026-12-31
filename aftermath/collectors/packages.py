@@ -67,7 +67,7 @@ class PackageManager:
             raise CollectorError(f"{self.list_command[0]} failed: {shell.error_text(result)}")
         try:
             versions = self.parse(result.stdout)
-        except (ValueError, AttributeError) as error:
+        except (ValueError, AttributeError, TypeError) as error:
             raise CollectorError(f"cannot read {self.list_command[0]} output") from error
         return {name: {"version": version} for name, version in versions.items()}
 
