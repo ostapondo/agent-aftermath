@@ -4,8 +4,11 @@ from typing import Any
 from aftermath.agents import agent, cursor, grok_build, json_hooks
 from aftermath.agents.agent import Agent, Event
 
-# Cursor and Grok Build run these hooks too, and some of their tools have other names.
-_TOOLS = "^(Bash|Edit|Write|Shell|Delete|.+__.+|MCP:.+)$"
+# Cursor, Grok Build and Devin run these hooks too, and some of their tools have other names.
+_TOOLS = (
+    "^(Bash|Edit|Write|Shell|Delete|.+__.+|MCP:.+"
+    "|exec|write|edit|apply_patch|notebook_edit|mcp_call_tool)$"
+)
 
 
 def _read_event(payload: dict[str, Any]) -> Event | None:
