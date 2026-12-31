@@ -6,6 +6,8 @@ an active virtual environment only that environment.
 
 import re
 import shlex
+import shutil
+import sys
 from pathlib import Path
 
 from aftermath.collectors.folders import matching, short_name
@@ -74,10 +76,14 @@ def _python_of(folder: Path) -> str:
     # The user folder of macOS is ~/Library/Python/3.12/lib/python/site-packages.
     version = re.sub("^python", "", folder.parent.name) or folder.parents[2].name
     program = folder.parents[2] / f"bin/python{version}"
-    return str(program) if program.exists() else program.name
+    if program.exists():
+        return str(program)
+    if version == "3.9" and sys.platform == "darwin" and not shutil.which(program.name):
+        return "/usr/bin/python3"  # The one of Apple has no name with a version.
+    return program.name
 
 
 def uninstall_command(name: str, item: Item) -> str:
     # Homebrew and Linux distributions refuse to remove packages too without the variable.
-    package = name.partition(" ")[0]
-    return f"PIP_BREAK_SYSTEM_PACKAGES=1 {shlex.quote(item['python'])} -m pip uninstall {package}"
+    python, package = shlex.quote(item["python"]), shlex.quote(name.partition(" ")[0])
+    return f"PIP_BREAK_SYSTEM_PACKAGES=1 {python} -m pip uninstall {package}"
