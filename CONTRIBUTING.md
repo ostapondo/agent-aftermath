@@ -32,7 +32,8 @@ The list command must not change anything or use the network.
    `test_agents.py` checks the rest for every agent.
 
 An agent without command hooks may have plugins: see `plugin_file.py` and the JavaScript in
-`aftermath/agents/plugins/`.
+`aftermath/agents/plugins/`. `tests/agents/javascript.py` runs them in a small
+imitation of the agent.
 
 An agent fits if it can run a command when a session starts, when it uses a tool and when it is done,
 and if the last one can send it back to work. Link its documentation in the pull request.

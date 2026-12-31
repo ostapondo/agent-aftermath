@@ -1,6 +1,7 @@
 """The coding agents that can check themselves, each described in its own module."""
 
 from aftermath.agents.agent import Agent
+from aftermath.agents.amp import AMP
 from aftermath.agents.claude_code import CLAUDE_CODE
 from aftermath.agents.codex import CODEX
 from aftermath.agents.factory_droid import FACTORY_DROID
@@ -17,5 +18,6 @@ AGENTS: dict[str, Agent] = {
         FACTORY_DROID,
         GEMINI_CLI,
         OPENCODE,
+        AMP,
     )
 }

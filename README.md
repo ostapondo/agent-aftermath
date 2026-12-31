@@ -46,6 +46,7 @@ New sessions of these agents now check themselves after every task:
 | Factory Droid | not yet | |
 | Gemini CLI | not yet | Works only in folders that you trust: type `/permissions` |
 | OpenCode | not yet | Needs version 2.4 or newer |
+| Amp | not yet | `amp -x` also needs `--plugin-ready-timeout` |
 
 **Another agent, or no hooks?** Run it through `aftermath`:
 
