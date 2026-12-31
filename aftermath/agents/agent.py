@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -58,6 +59,10 @@ class Agent:
     # The settings folder, and the variable that moves it.
     folder: str
     folder_variable: str | None = None
+    # Where the folder is if the variable names the one around it.
+    folder_in_variable: str = ""
+    # Proves that the agent is installed if its folder does not.
+    program: str | None = None
     # Files in this folder that are tracked like other settings.
     watched: tuple[str, ...]
 
@@ -86,8 +91,9 @@ class Agent:
         default = self.default_folder()
         custom = os.environ.get(self.folder_variable) if self.folder_variable else None
         # Without links in the path, undo can tell that it still leads to the same place.
+        folder = Path(custom, self.folder_in_variable) if custom else default
         # Some agents expand "~" in the variable themselves.
-        folder = Path(custom or default).expanduser().resolve()
+        folder = folder.expanduser().resolve()
         return default if folder == default.resolve() else folder
 
     def hooks_path(self) -> Path:
@@ -95,4 +101,6 @@ class Agent:
         return (self.current_folder() / self.hooks_file).resolve()
 
     def is_installed(self) -> bool:
+        if self.program:
+            return shutil.which(self.program) is not None
         return self.current_folder().is_dir()
