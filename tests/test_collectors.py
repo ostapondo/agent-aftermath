@@ -165,6 +165,18 @@ def test_folder_that_npm_has_not_created_yet_is_empty(home: Path, store: Store) 
     assert "npm" in take_snapshot(store, "test").unavailable
 
 
+def test_new_ssh_key_is_reported_but_not_stored(home: Path, store: Store) -> None:
+    (home / ".ssh").mkdir()
+    for name in ("known_hosts", "deploy.pub"):
+        (home / ".ssh" / name).write_text("x")
+    (home / ".ssh/deploy").write_text("-----BEGIN OPENSSH PRIVATE KEY-----")
+
+    items = files.collect(store)
+
+    assert items.keys() == {"~/.ssh/deploy", "~/.ssh/deploy.pub"}
+    assert not items["~/.ssh/deploy"]["backup"]
+
+
 # http.server looks up the name of the computer first, which takes many seconds on some of them.
 _SERVER = "import socket, time; server = socket.create_server(('127.0.0.1', 0)); time.sleep(60)"
 
