@@ -199,3 +199,22 @@ def test_passwords_in_error_messages_are_hidden(
     aftermath("snap")
 
     assert "hunter2" not in aftermath("check", code=2)
+
+
+def test_undo_reaches_a_codex_folder_outside_home(
+    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path.resolve() / "codex"
+    folder.mkdir()
+    (folder / "config.toml").write_text("old")
+    monkeypatch.setenv("CODEX_HOME", str(folder))
+    aftermath(
+        "run", "--", "sh", "-c", 'cd "$CODEX_HOME"; echo new > config.toml; echo x > AGENTS.md'
+    )
+
+    aftermath("undo", latest(), "--yes")
+
+    assert (folder / "config.toml").read_text() == "old"
+    assert not (folder / "AGENTS.md").exists()
+    trashed = [path.name for path in home.rglob("trash/**/*") if path.is_file()]
+    assert sorted(trashed) == ["AGENTS.md", "config.toml"]

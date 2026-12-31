@@ -1,13 +1,15 @@
 import json
+import re
 import shlex
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
 import pytest
 from typer.testing import CliRunner
 
-from aftermath import hook_settings
+from aftermath import hook_settings, hooks
 from aftermath.cli import app
 from aftermath.storage import Store
 
@@ -228,3 +230,191 @@ def test_broken_settings_of_one_agent_do_not_stop_the_other(home: Path) -> None:
 
     assert runner.invoke(app, ["remove-hooks"]).exit_code == 2
     assert json.loads((home / ".codex/hooks.json").read_text()) == {}
+
+
+def test_codex_is_checked_after_every_task(home: Path) -> None:
+    settings = home / ".codex/hooks.json"
+    hook_settings.install(settings, hook_settings.CODEX_EVENTS)
+    send(settings, "SessionStart")
+    assert send(settings, "Stop", stop_hook_active=False) == ""
+
+    # No tool hook runs here, as when a command of the last task is still working.
+    (home / ".zshrc").write_text("x")
+    assert "~/.zshrc" in send(settings, "Stop", stop_hook_active=False)
+    assert send(settings, "Stop", stop_hook_active=True) == ""
+    assert send(settings, "Stop", stop_hook_active=False) == ""
+
+    (home / ".npmrc").write_text("x")
+    answer = send(settings, "Stop", stop_hook_active=False)
+    assert "~/.npmrc" in answer
+    assert "~/.zshrc" not in answer
+
+
+def test_mcp_tools_leave_only_paths(home: Path) -> None:
+    settings = home / ".codex/hooks.json"
+    hook_settings.install(settings, hook_settings.CODEX_EVENTS)
+    send(settings, "SessionStart")
+    (home / ".zshrc").write_text("x")
+    edits = [{"filePath": f"{home}/.zshrc", "file_text": "/private 1234", "source": "// 1234"}]
+    send(settings, "PreToolUse", tool_name="mcp__files__edit", tool_input={"edits": edits})
+    for content in ("/* 1234 */", "/1234 secret", "~/no/such/1234", "/a\x001234", "../1234"):
+        send(settings, "PreToolUse", tool_name="mcp__x__y", tool_input={"file": content})
+    send(settings, "PreToolUse", tool_name="mcp__other__ping", tool_input=None)
+
+    assert "~/.zshrc (mentioned in: " in send(settings, "Stop", stop_hook_active=False)
+    logs = [log.read_text() for log in home.rglob("actions.jsonl")]
+    assert len(logs) == 1
+    assert "1234" not in logs[0].partition(", ")[2]
+
+
+def test_parallel_sessions_do_not_claim_an_unmarked_server(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A real server without a mark would also be found by the tests that run at the same time.
+    found: dict[str, Any] = {}
+    monkeypatch.setattr("aftermath.collectors.processes.collect", lambda *_, **__: dict(found))
+    sessions = [store.session("first"), store.session("second")]
+    for session in sessions:
+        hooks.on_session_start(session, store)
+    found["7@1"] = {
+        "pid": 7,
+        "command": "node server.js",
+        "ports": [3000],
+        "started_at": time.time(),
+        "from_agent": False,
+    }
+
+    for session in sessions:
+        answer = hooks.on_stop(session, store, already_asked=False)
+        assert answer is not None
+        assert answer.startswith("It is not known who started these.")
+        assert "node server.js :3000 (pid 7)" in answer
+
+
+def test_change_that_the_agent_brings_back_is_reported_again(home: Path) -> None:
+    settings = home / ".codex/hooks.json"
+    hook_settings.install(settings, hook_settings.CODEX_EVENTS)
+    send(settings, "SessionStart")
+    (home / ".zshrc").write_text("x")
+    assert "~/.zshrc" in send(settings, "Stop", stop_hook_active=False)
+    (home / ".zshrc").unlink()
+    assert send(settings, "Stop", stop_hook_active=True) == ""
+
+    # An app may create and delete the same file again and again.
+    (home / ".zshrc").write_text("x")
+    assert send(settings, "Stop", stop_hook_active=False) == ""
+
+    send(settings, "PreToolUse", tool_input={"command": "echo x > ~/.zshrc"})
+    assert send(settings, "Stop", stop_hook_active=True) == ""
+    assert "~/.zshrc" in send(settings, "Stop", stop_hook_active=False)
+
+
+def test_docker_started_during_the_session_is_reported_once(home: Path) -> None:
+    settings = home / ".codex/hooks.json"
+    hook_settings.install(settings, hook_settings.CODEX_EVENTS)
+    error = home / "fake/docker-error"
+    error.write_text("Cannot connect to the Docker daemon at unix:///var/run/docker.sock.")
+    send(settings, "SessionStart")
+    error.unlink()
+
+    assert "docker" in send(settings, "Stop", stop_hook_active=False)
+    assert send(settings, "Stop", stop_hook_active=True) == ""
+    assert send(settings, "Stop", stop_hook_active=False) == ""
+
+
+def test_another_version_of_a_known_package_is_reported(home: Path) -> None:
+    settings = home / ".codex/hooks.json"
+    hook_settings.install(settings, hook_settings.CODEX_EVENTS)
+    send(settings, "SessionStart")
+    for version in ("1.0.0", "2.0.0"):
+        packages = {"dependencies": {"eslint": {"version": version}}}
+        (home / "fake/npm").write_text(json.dumps(packages))
+        send(settings, "PreToolUse", tool_input={"command": f"npm i -g eslint@{version}"})
+        assert version in send(settings, "Stop", stop_hook_active=False)
+
+
+def test_reading_or_rewriting_a_known_file_is_no_news(home: Path) -> None:
+    settings = home / ".codex/hooks.json"
+    hook_settings.install(settings, hook_settings.CODEX_EVENTS)
+    send(settings, "SessionStart")
+    (home / ".zshrc").write_text("x")
+    assert "~/.zshrc" in send(settings, "Stop", stop_hook_active=False)
+
+    send(settings, "PreToolUse", tool_input={"command": "cat ~/.zshrc"})
+    assert send(settings, "Stop", stop_hook_active=False) == ""
+    (home / ".zshrc").write_text("an app wrote this")
+    assert send(settings, "Stop", stop_hook_active=False) == ""
+
+    (home / ".zshrc").write_text("y")
+    send(settings, "PreToolUse", tool_input={"command": "echo y > ~/.zshrc"})
+    assert "~/.zshrc" in send(settings, "Stop", stop_hook_active=False)
+
+
+def test_undo_keeps_what_the_user_wrote_after_the_task(home: Path, settings: Path) -> None:
+    hook_settings.install(settings)
+    send(settings, "SessionStart")
+    send(settings, "PostToolUse", tool_input={"command": "true"})
+    send(settings, "Stop")
+    (home / ".zshrc").write_text("mine")
+    send(settings, "Stop")
+
+    CliRunner().invoke(app, ["undo", "abc-123", "--yes"])
+
+    assert (home / ".zshrc").read_text() == "mine"
+
+
+def test_reading_with_an_mcp_tool_is_no_evidence(home: Path, settings: Path) -> None:
+    hook_settings.install(settings)
+    send(settings, "SessionStart")
+    path = {"path": f"{home}/.zshrc"}
+    send(settings, "PostToolUse", tool_name="mcp__my_fs__read_file", tool_input=path)
+    assert Store().session("abc-123").actions() == []
+
+    command = {"command": ["sed", {"content": "PIN 1234"}, "x"]}
+    send(settings, "PostToolUse", tool_name="mcp__fs__searchAndReplace", tool_input=command)
+    move = {"source": f"{home}/secret", "destination": f"{home}/.zshrc"}
+    send(settings, "PostToolUse", tool_name="mcp__my_fs__move_file", tool_input=move)
+    assert Store().session("abc-123").actions() == [
+        "sed x",
+        f"{home}/secret {home}/.zshrc",
+    ]
+
+
+@pytest.mark.parametrize("events", [hook_settings.CLAUDE_EVENTS, hook_settings.CODEX_EVENTS])
+def test_hooks_run_for_mcp_tools(events: dict[str, str | None]) -> None:
+    assert "PostToolUseFailure" in hook_settings.CLAUDE_EVENTS
+    for matcher in filter(None, events.values()):
+        assert re.search(matcher, "mcp__files__edit")
+        assert re.search(matcher, "Bash")
+        assert not re.search(matcher, "TodoWrite")
+
+
+def test_unknown_session_is_left_alone(settings: Path) -> None:
+    hook_settings.install(settings)
+
+    assert send(settings, "Stop") == ""
+
+
+def test_diff_shows_the_state_at_the_end_of_the_task(home: Path, settings: Path) -> None:
+    hook_settings.install(settings)
+    send(settings, "SessionStart")
+    for name in (".zshrc", ".npmrc"):
+        (home / name).write_text("x")
+        send(settings, "PostToolUse", tool_input={"command": f"echo x > ~/{name}"})
+        send(settings, "Stop")
+    (home / ".npmrc").unlink()
+
+    assert "~/.npmrc" in CliRunner().invoke(app, ["diff"]).output
+
+
+def test_known_package_is_no_news_after_its_source_was_broken(home: Path, settings: Path) -> None:
+    hook_settings.install(settings)
+    send(settings, "SessionStart")
+    packages = '{"dependencies": {"eslint": {"version": "9.0.0"}}}'
+    for output in (packages, "broken"):
+        (home / "fake/npm").write_text(output)
+        assert "npm" in send(settings, "Stop")
+    (home / "fake/npm").write_text(packages)
+    send(settings, "PostToolUse", tool_input={"command": "eslint ."})
+
+    assert send(settings, "Stop") == ""

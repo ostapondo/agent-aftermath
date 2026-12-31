@@ -179,3 +179,41 @@ def test_systemd_unit_is_tracked(home: Path, store: Store) -> None:
     unit.write_text("[Service]")
 
     assert "~/.config/systemd/user/sync.service" in files.collect(store)
+
+
+def test_custom_codex_folder_is_tracked(
+    home: Path, tmp_path: Path, store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path.resolve() / "codex"
+    folder.mkdir()
+    (folder / "config.toml").write_text("x")
+    (home / ".codex").mkdir()
+    (home / ".codex/config.toml").write_text("x")
+    monkeypatch.setenv("CODEX_HOME", str(folder))
+    before = take_snapshot(store, "test")
+    monkeypatch.delenv("CODEX_HOME")  # The check may run in another terminal.
+    after = take_snapshot(store, "test", before)
+
+    assert {f"{folder}/config.toml", "~/.codex/config.toml"} <= before.sources["files"].keys()
+    assert after.sources["files"] == before.sources["files"]
+
+
+def test_process_that_ends_while_it_is_read_is_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(_: psutil.Process) -> None:
+        raise SystemError("returned a result with an exception set")
+
+    monkeypatch.setattr(psutil.Process, "environ", fail)
+    monkeypatch.setattr(psutil.Process, "net_connections", lambda *_: fail(psutil.Process()))
+
+    assert processes.collect("mine") == {}
+
+
+def test_codex_folder_behind_a_link_is_listed_once(
+    home: Path, store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (home / ".codex").mkdir()
+    (home / ".codex/AGENTS.md").write_text("x")
+    (home / "link").symlink_to(home / ".codex")
+    monkeypatch.setenv("CODEX_HOME", str(home / "link"))
+
+    assert list(take_snapshot(store, "test").sources["files"]) == ["~/.codex/AGENTS.md"]

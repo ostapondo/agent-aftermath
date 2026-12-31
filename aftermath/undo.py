@@ -20,7 +20,7 @@ class UndoError(Exception):
 
 
 def is_file(change: Change) -> bool:
-    return change.name.startswith("~/")
+    return change.source in ("files", "autostart") and change.name != "crontab"
 
 
 def obstacle(change: Change) -> str | None:
@@ -28,7 +28,10 @@ def obstacle(change: Change) -> str | None:
     path = _path(change)
     if files.describe(path) != change.after:
         return "it changed again after the session"
-    if path.parent.resolve() != Path.home().resolve() / path.relative_to(Path.home()).parent:
+    folder = path.parent
+    if folder.is_relative_to(Path.home()):
+        folder = Path.home().resolve() / folder.relative_to(Path.home())
+    if path.parent.resolve() != folder:
         return "it is behind a folder link, which may lead somewhere else now"
     if change.before is None:
         return None
@@ -47,7 +50,9 @@ def undo(change: Change, store: Store, session: Session) -> None:
     if reason := obstacle(change):
         raise UndoError(reason)
     path = _path(change)
-    trash = session.folder / "trash" / str(time.time_ns()) / change.name.removeprefix("~/")
+    trash = (
+        session.folder / "trash" / str(time.time_ns()) / change.name.removeprefix("~").lstrip("/")
+    )
     trash.parent.mkdir(parents=True, mode=0o700)
     if change.before is None:
         shutil.move(path, trash)
@@ -62,7 +67,7 @@ def undo(change: Change, store: Store, session: Session) -> None:
 
 def command_for(change: Change) -> str | None:
     """Return a command that undoes a change which is not a file, if there is one."""
-    if change.source == "processes" and change.after:
+    if change.source == "processes" and change.after and change.after["from_agent"]:
         return f"kill {change.after['pid']}"
     if change.name == "crontab":
         return "crontab -e"

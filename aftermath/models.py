@@ -33,6 +33,8 @@ class Snapshot:
     unavailable: dict[str, str] = field(default_factory=dict)
     # The git folder of the project, if it has one.
     repository: str | None = None
+    # Codex may keep its settings outside ~/.codex.
+    codex_folder: str | None = None
 
 
 @dataclass(frozen=True)
@@ -47,7 +49,10 @@ class Change:
 
     @property
     def key(self) -> str:
-        """Identify the finding, so that it is reported to the agent only once."""
-        key = f"{self.source}:{self.kind}:{self.name}"
-        # Without evidence, an app that rewrites its own settings would be reported forever.
-        return f"{key}:{(self.after or {}).get('sha256')}" if self.evidence else key
+        return f"{self.source}:{self.kind}:{self.name}"
+
+    @property
+    def digest(self) -> str | None:
+        """Tell two states of the same thing apart."""
+        after = self.after or {}
+        return after.get("sha256") or after.get("version")
