@@ -1,19 +1,13 @@
-import json
-import shutil
-import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
+from javascript import needs_javascript, play
 
 from aftermath import hook_settings
 from aftermath.agents.opencode import OPENCODE
 from aftermath.storage import Store
-
-# Found here, because tests run with a PATH of their own.
-JAVASCRIPT = shutil.which("node") or shutil.which("bun")
-needs_javascript = pytest.mark.skipif(JAVASCRIPT is None, reason="needs Node.js or Bun")
 
 PROMPT = {"hook": "session.prompt", "sessionID": "ses_main"}
 IDLE = {"hook": "session.experimental.idle", "sessionID": "ses_main", "background": []}
@@ -24,29 +18,13 @@ def tool(name: str, tool_input: dict[str, Any], **details: Any) -> dict[str, Any
     return {**event, "tool": name, "input": tool_input, **details}
 
 
-def play(*steps: dict[str, Any]) -> list[dict[str, str]]:
-    """Run the installed plugin in a small imitation of OpenCode."""
-    assert JAVASCRIPT
-    # Outside of OpenCode, the ending has to say that this is a module.
-    plugin = OPENCODE.hooks_path().with_suffix(".mjs")
-    shutil.copy(OPENCODE.hooks_path(), plugin)
-    fake = Path(__file__).with_name("fake_opencode.mjs")
-    result = subprocess.run(
-        [JAVASCRIPT, fake, plugin, json.dumps(steps)], capture_output=True, text=True, timeout=60
-    )
-    plugin.unlink()
-    assert (result.returncode, result.stderr) == (0, "")
-    messages: list[dict[str, str]] = json.loads(result.stdout)
-    return messages
-
-
 @needs_javascript
 def test_agent_is_asked_once_to_clean_up(home: Path) -> None:
     hook_settings.install(OPENCODE)
     zshrc = str(home / ".zshrc")
     shell = tool("shell", {"command": "echo x >> ~/.zshrc"}, changes=zshrc)
 
-    [message] = play(PROMPT, shell, IDLE, IDLE)
+    [message] = play(OPENCODE, PROMPT, shell, IDLE, IDLE)
 
     assert message["sessionID"] == "ses_main"
     assert "~/.zshrc (mentioned in: echo x >> ~/.zshrc)" in message["text"]
@@ -60,8 +38,8 @@ def test_work_of_a_sub_agent_belongs_to_the_main_session(home: Path) -> None:
     # Without a prompt, the first tool has to wait for the snapshot.
     edit = tool("edit", {"path": zshrc, "newString": "PIN 1234"}, changes=zshrc, **sub_agent)
 
-    assert play(edit, {**IDLE, **sub_agent}) == []
-    [message] = play(IDLE)
+    assert play(OPENCODE, edit, {**IDLE, **sub_agent}) == []
+    [message] = play(OPENCODE, IDLE)
 
     assert message["sessionID"] == "ses_main"
     assert "~/.zshrc (mentioned in: " in message["text"]
@@ -76,8 +54,8 @@ def test_agent_is_not_asked_while_sub_agents_work(home: Path) -> None:
     # A server that was left running must not hold the request back.
     server = {"kind": "shell", "sessionID": "ses_main", "command": "npm start"}
 
-    assert play(PROMPT, shell, {**IDLE, "background": [server, sub_agent]}) == []
-    [message] = play({**IDLE, "background": [server]})
+    assert play(OPENCODE, PROMPT, shell, {**IDLE, "background": [server, sub_agent]}) == []
+    [message] = play(OPENCODE, {**IDLE, "background": [server]})
 
     assert "~/.zshrc" in message["text"]
 
@@ -93,6 +71,7 @@ def test_only_changes_are_logged_without_file_content(home: Path) -> None:
         return tool(f"files_{name}", path, info=info)
 
     play(
+        OPENCODE,
         tool("read", path),
         tool("write", {"path": f"{home}/.profile", "content": "PIN 1234"}),
         tool("patch", {"patchText": patch}),
@@ -115,7 +94,7 @@ def test_broken_python_does_not_disturb(program: str, monkeypatch: pytest.Monkey
         hook_settings.install(OPENCODE)
 
     # Too long to be sent to a program that has already ended.
-    assert play(PROMPT, tool("shell", {"command": "x" * 100_000}), IDLE) == []
+    assert play(OPENCODE, PROMPT, tool("shell", {"command": "x" * 100_000}), IDLE) == []
 
 
 @needs_javascript
@@ -130,7 +109,7 @@ def test_hook_that_hangs_is_stopped(home: Path, monkeypatch: pytest.MonkeyPatch)
     assert "timeout: 60_000" in plugin.read_text()
     plugin.write_text(plugin.read_text().replace("timeout: 60_000", "timeout: 1_500"))
 
-    assert play(PROMPT, IDLE) == []  # play() itself gives up after a minute.
+    assert play(OPENCODE, PROMPT, IDLE) == []  # play() itself gives up after a minute.
 
 
 def test_plugin_of_the_user_is_kept() -> None:
