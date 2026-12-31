@@ -66,116 +66,92 @@ SECRET_VALUES = (
     r"(?<=://)[^/\s:@]{0,200}:(?!/|\d{1,5}[/?#])(?:[^/\s]*|[^\s\"']{0,100})(?=@)",
 )
 
-SECRET_NAME = (
-    r"(?:(?:api|access|private)[_-]?key|secret|token(?!iz)|password|passwd|passphrase)[\w-]{0,64}"
+# A name such as API_KEY, dbPassword or "token", in any setting, option, tag or list.
+_NAME = r"""
+    (?: (?:api|access|private|secret)[_-]?key | key-data
+      | secret | token(?!iz) | password(?!eval) | passwd | passphrase
+      | (?<!\bby)(?<!_by)(?<!\bcom)pass(?![a-z]) | pwd(?![a-z]) | requirepass | psk(?![a-z])
+      | \bcredentials | npmAuthIdent | _auth\b | \bBUNDLE_\w{1,100}?__
+      | (?-i:[A-Z0-9]_(?:KEY|PAT))(?![a-z])
+    )[\w-]{0,64}
+"""
+# What may stand between a name and its value.
+_SIGN = r"""
+    \\?["']?\]?\s*(?:=>|:=|==?|:)\s*         # NAME=x, "name": x, ['name'] => x
+  | ["']\s*,\s*(?=["'])                      # "--name", "x"
+  | ["']\s+value\s*=\s*                     # key="name" value="x"
+    # <name>x, <name type="a">x, <key>name</key> <string>x
+  | (?:(?:\s+\w{1,40}="[^"<>]{0,200}"){1,9} | </\w{1,20}>\s{0,200}<\w{1,20})?>(?!<)
+"""
+_SPACE = r"""["']?[ \t]+(?:\.[ \t]+)?(?!<)"""  # --name x, name x, (name . "x")
+_QUOTED = r"""\\"[^"]*" | "(?:\\.|[^"\\])*" | '[^']*'"""
+_VALUE = rf"""
+    (?:{_QUOTED}) (?:{_QUOTED} | [^\s"',}}])*
+  | \$\([^()\n]{{1,500}}\)[^\s"']* | `[^`\n]{{1,500}}`[^\s"']*
+  # The shell joins quoted pieces, but a quote may also close the text around: 'TOKEN=x' 'y'.
+  | [^\s"'] (?:\\[ ] | [^\s"'<] | <(?!/) | (?!["'][\s,;)\]}}])(?:{_QUOTED}))*
+  | ["'][^\s"']+
+"""
+_NAMED_VALUE = re.compile(
+    f"(?P<name>{_NAME})(?:(?P<sign>{_SIGN})|(?P<space>{_SPACE}))(?P<value>{_VALUE})",
+    re.IGNORECASE | re.VERBOSE,
 )
+_HARMLESS_VALUE = re.compile(
+    r"""["']?(?: true|false|yes|no|on|off|null|none|\[\]|\{\}
+        | (?-i: \$[A-Z_][A-Z0-9_]* | \$\{[A-Z_][A-Z0-9_]*\} ) | \$\([^()]*\) )["']?[,;)\]}]*""",
+    re.IGNORECASE | re.VERBOSE,
+)
+_COUNT_NAME = re.compile(r"tokens|token[_-](?:limit|count|budget)", re.IGNORECASE)
+_LINE_END = re.compile(r"[ \t\r]*(?:#|\n|$)")
+_NUMBER = re.compile(r"""["']?\d+["']?[,;)\]}]*""")
 
-
-def _option_of(program: str, option: str) -> str:
-    """Match a command up to an option with a secret. Going word by word keeps this fast."""
-    return rf"\b{program}(?:[ \t]+(?!{option})[^\s|;&]+){{0,20}}+[ \t]+{option}"
-
-
-# The end of a name, and what stands between it and a value: `token =`, `"token":`, `['token'] =>`
-_IS = r"\\?[\"']?\]?\s*(?:=>|:=|==?|:)\s*"
-
-# What comes right before a secret, in commands as well as in files.
-_SETTINGS = (
-    SECRET_NAME + _IS,
-    r"(?-i:[A-Z0-9]_(?:KEY|PAT))" + _IS,  # OPENAI_KEY=, but not sort_key=
-    r"(?<!\bby)(?<!\bcom)(?:pass|pwd)" + _IS,  # DB_PASS=, MYSQL_PWD=, pass =
-    r"\b(?:psk|credentials|npmAuthIdent|[\w-]{0,64}key-data)" + _IS,  # Wi-Fi, Yarn, Kubernetes
-    r"\bBUNDLE_\w{1,100}?__\w{1,100}" + _IS,  # Ruby registries
+# Secrets without a name before them.
+_PLAIN = re.compile(
+    r"""
+    ( (?:authorization|cookie)["']?\s*[=:]\s*["']? )[^"'\n]+
+  | ( \bbearer\s+ )(?=[^\s\d]{0,200}\d)[^\s"']+     # A token has digits, unlike an ordinary word.
+  | ( ["']auth["']\s*:\s*["'] )[\w+/=]{12,}           # Docker, Podman
+  | ( [?&](?:key|sig|signature)= )[^\s"'&]+            # Signed links
+    """,
+    re.IGNORECASE | re.VERBOSE,
 )
-_OPTIONS = (
-    _option_of("curl", r"(?:-b\s*|--cookie[\s=])(?=[^\s=]{1,200}=)"),
-    _option_of("https?", r"(?:-a\s*|--auth[\s=])(?=[^\s:]{1,200}:)"),  # HTTPie
-    # curl -u user:password, but not docker run -u 1000:1000
-    r"\s(?:-[a-z]{0,5}u\s{0,8}|--(?:proxy-)?user[\s=])(?=[^\s:=]{1,200}:)(?!\d+:\d+(?:\s|$))",
-    _option_of(r"(?:mysql|mariadb)\w*+", r"-p(?=\S)"),  # mysql -ppassword
-    _option_of(r"mongo\w*+", r"-p\s*"),
-    r"\bsshpass\s+-p\s*",
-    _option_of("login", r"-p\s*"),  # docker login -p password
-    _option_of("twine", r"-p\s*"),
-    _option_of("redis-cli", r"-a\s+"),
-    _option_of("nuget", r"-k\s+"),
-    _option_of("secret set", r"(?:-b\s*|--body[\s=])"),  # GitHub CLI
-    r"\bcargo\s+login\s+(?!-)",
-    r"\bhttp-basic\.\S{1,200}\s+\S{1,200}\s+",  # poetry config, composer config
-    r"\bpypi-token\.\S{1,200}\s+",
-    # bundle config set <host> user:password
-    r"\bbundle\s+config\s+(?:(?:set|--\w{1,20})\s+){0,3}\S{1,200}\s+(?=[^\s:]{1,200}:[^\s/])",
+_ARGUMENTS = r"(?:[ \t]+[^\s|;&]+){0,20}?[ \t]+"
+# The rest of 'text', where Python writes a single quote as '"'"'.
+_SINGLE = r"""[^']*(?:'"'"'[^']*)*"""
+# The rest of a value whose opening quote may be a part of what comes before.
+_REST = rf"""(?: (?<='){_SINGLE} | (?<=")[^"]* | {_VALUE} )"""
+_USER = r"""(?!\d+:\d+(?:\s|$))[^\s:="']{1,200}:(?!//)"""
+_LOGIN = rf"""(?: (?<='){_USER}{_SINGLE} | (?<="){_USER}[^"]* | {_USER}(?:{_VALUE}) )"""
+# Commands that take a password in a short option, or without any.
+_IN_COMMAND = re.compile(
+    rf"""
+    # curl -u user:password, but not docker run -u 1000:1000 or pip install --user git+https://x
+    ( \s(?:-u|--(?:proxy-)?user)[\s=]*["']? ){_LOGIN}
+  | ( \bcurl{_ARGUMENTS}-[a-z]{{1,5}}u\s*["']? ){_LOGIN}
+  | ( \bhttps?{_ARGUMENTS}(?:-a|--auth)[\s=]*["']? ){_LOGIN}
+  | ( \bcurl{_ARGUMENTS}(?:-[a-z]{{0,5}}b|--cookie)[\s=]*["']? )
+      (?: (?<=')[^'=]{{1,200}}={_SINGLE}
+        | (?<=")[^"=]{{1,200}}=[^"]* | [^\s:="']{{1,200}}=(?:{_VALUE}) )
+    # The whole argument is quoted: '-pmy password'
+  | ( \b(?:mysql|mariadb|mongo|sshpass|login|twine)\w*{_ARGUMENTS}'-p ){_SINGLE}
+  | ( \b(?:mysql|mariadb)\w*{_ARGUMENTS}-p )(?:{_VALUE})
+  | ( \b(?:mongo\w*|sshpass|login|twine){_ARGUMENTS}-p\s*["']? ){_REST}
+  | ( \b(?:redis-cli|nuget){_ARGUMENTS}-[ak]\s+["']? ){_REST}
+  | ( \bsecret\s+set{_ARGUMENTS}(?:-b\s*|--body[\s=]+)["']? ){_REST}
+  | ( \bsecret\s+set{_ARGUMENTS}'(?:-b|--body=) ){_SINGLE}
+  | ( \b(?:cargo\s+login|pypi-token\.\S{{1,200}}|http-basic\.\S{{1,200}}\s+\S{{1,200}})
+      \s+(?!-)["']? ){_REST}
+  | ( \bbundle\s+config\s+(?:(?:set|--\w{{1,20}})\s+){{0,3}}\S{{1,200}}\s+["']? ){_LOGIN}
+    # An option and its value in one quoted argument, or on two lines
+  | ( '--?[\w-]{{0,64}}(?:password|secret|token|-key)= )[^'\n]*
+  | ( (?:^|\n)[ \t]{{0,200}}--[\w-]{{0,64}}(?:password|secret|token|-key)\n\s{{0,200}} )\S+
+    # echo password | sudo -S
+  | ( \b(?:echo|printf)\s )[^\n|]{{1,200}}(?=\|[^\n|]{{0,200}}
+      (?:--(?:password-stdin|with-token|stdin)|\bsudo\s[^\n|]{{0,50}}-S|\bchpasswd)\b)
+    """,
+    re.IGNORECASE | re.VERBOSE,
 )
-_OTHERS = (
-    r"(?<!-)--[\w-]{0,64}" + SECRET_NAME + r"[\"']\s*,\s*",  # "--api-key", in a list of arguments
-    r"(?<!-)--[\w-]{0,64}" + SECRET_NAME + r"\s+",
-    r"(?<!-)--(?:[\w-]{0,64}-)?(?:pass|pwd|requirepass|credentials)\s+",
-    r"[?&](?:key|sig|signature)=",  # Signed links
-    SECRET_NAME + r"</(?:key|string)>\s{0,200}<string>",  # LaunchAgents
-    r"<[\w.:-]{0,64}" + SECRET_NAME + ">",  # <password>
-    r"<pass(?:\s[^<>]{0,100})?>",  # FileZilla
-    r"[\"']auth[\"']\s*:\s*(?=[\"'][\w+/=]{12})",  # Docker, Podman
-    r"authorization[\"']?\s*[=:]\s*[\"']?(?:\w+\s+)?",  # Authorization: Basic
-    r"\bbearer\s+(?=[^\s\d]{0,200}\d)",  # A token has digits, unlike the word after "bearer".
-    r"\b_auth[\"']?(?:\s*[=:]\s*|\s+)",  # npm config set _auth
-    r"(?-i:\bset\s+(?:-\w+\s+){0,3}\w{0,64}(?:KEY|PAT|TOKEN|SECRET|PASSWORD)\s+)",  # fish
-)
-# In a command, any word after a name may be the secret.
-_BARE_NAME = SECRET_NAME + r"[\"']?\s+(?!-\w\b|--\w)"
-# In a file, most of these are sentences or other settings, such as "PasswordAuthentication no".
-_BARE_NAME_IN_FILE = SECRET_NAME + r"[\"']?[ \t]+(?=[^\s\d]{0,200}\d)(?!\d+(?:\s|$))"
-# Unless it is clear that this is a secret: it has quotes, ends its line or follows a login.
-_WHOLE_NAME = (
-    r"(?:(?:api|access|private)[_-]?key|token|password|passwd|passphrase|secret)(?![A-Za-z])"
-)
-_CLEAR_SECRETS_IN_FILE = (
-    _WHOLE_NAME + r"[\"']?[ \t]+(?:\.[ \t]+)?(?=[\"'][^\s])",
-    _WHOLE_NAME + r"[\"']\s+value\s*=\s*",  # <add key="password" value="...">
-    r"(?m:^)[^\w\n]{0,40}[\w-]{0,64}?" + _WHOLE_NAME + r"[ \t]+(?=\S+[ \t]*(?:#|\r|(?m:$)))",
-    r"\b(?:login|user|username)[ \t]+\S{1,200}[ \t]+password[ \t]+",
-)
-# What a file may set without giving away a secret: a switch, a variable or a command.
-_HARMLESS = (
-    r"(?![\"']?(?:true|false|yes|no|on|off|null|none"
-    r"|(?-i:\$[A-Z_][A-Z0-9_]*|\$\{[A-Z_][A-Z0-9_]*\})|\$\([^()\n]{1,500}\))[\"']?(?:[\s,;)\]}]|$))"
-)
-QUOTED = r"\\\"[^\"]*\"|\"(?:\\.|[^\"\\])*\"|'[^']*'"
-# The shell joins quoted pieces: 'it'"'"'s' is one value.
-# In a value that starts without quotes, a quote may also close the text around it: 'TOKEN=x' 'y'.
-JOINED = r"(?![\"'][\s,;)\]}])" + f"(?:{QUOTED})"
-VALUE = (
-    rf"(?:{QUOTED})(?:{QUOTED}|[^\s\"',}}])*"
-    r"|\$\([^()\n]{1,500}\)[^\s\"']*|`[^`\n]{1,500}`[^\s\"']*"
-    rf"|[^\s\"'](?:\\ |[^\s\"']|{JOINED})*"
-    r"|[\"'][^\s\"']+"  # The closing quote is missing.
-)
-
 _secret_value = re.compile("|".join(SECRET_VALUES))
-_after_prefix = re.compile(
-    f"({'|'.join([*_OPTIONS, *_SETTINGS, *_OTHERS, _BARE_NAME])})(?:{VALUE})", re.IGNORECASE
-)
-_after_prefix_in_file = re.compile(
-    f"(?:(?:{'|'.join([*_SETTINGS, *_CLEAR_SECRETS_IN_FILE])}){_HARMLESS}"
-    f"|{'|'.join([*_OPTIONS, *_OTHERS, _BARE_NAME_IN_FILE])})"
-    f"(?:{VALUE})",
-    re.IGNORECASE,
-)
-# max_tokens = 4096
-_token_count = re.compile(
-    r"(?:tokens|token[_-](?:limit|count|budget))[\"']?\s*[=:]\s*[\"']?\d+(?=[\"']?(?:[\s,;)\]}]|$))",
-    re.IGNORECASE,
-)
-# '--password=two words' or '-ptwo words'
-_cookies = re.compile(r"(\bcookie:\s*)[^\"'\n]+", re.IGNORECASE)
-_piped = re.compile(
-    r"(\b(?:echo|printf)\s)[^\n|]{1,200}+"
-    r"(?=\|[^\n|]{0,200}(?:--(?:password-stdin|with-token|stdin)|\bsudo\s[^\n|]{0,50}-S|\bchpasswd)\b)"
-)
-_quoted_option = re.compile(rf"('--?[\w-]{{0,64}}{SECRET_NAME}=|'-p)[^']*", re.IGNORECASE)
-
-_secret_name = re.compile(
-    rf"-{{0,2}}[\w-]{{0,64}}(?:{SECRET_NAME}|(?<!\bby)(?<!\bcom)(?:pass|pwd))", re.IGNORECASE
-)
 
 
 def is_secret_file(path: Path, content: bytes) -> bool:
@@ -189,7 +165,10 @@ def is_secret_file(path: Path, content: bytes) -> bool:
     # Without the zero bytes, UTF-16 can be searched too.
     text = content.replace(b"\0", b"").decode("utf-8", errors="replace")
     return bool(
-        _secret_value.search(text) or _after_prefix_in_file.search(_token_count.sub("", text))
+        _secret_value.search(text)
+        or _PLAIN.search(text)
+        or _IN_COMMAND.search(text)
+        or any(_is_secret(found) for found in _NAMED_VALUE.finditer(text))
     )
 
 
@@ -197,13 +176,44 @@ def _matches(name: str, patterns: tuple[str, ...]) -> bool:
     return any(fnmatch(name.lower(), pattern) for pattern in patterns)
 
 
+def _is_secret(found: re.Match[str]) -> bool:
+    """Tell a secret from an ordinary setting or a sentence about secrets."""
+    name, value = found["name"], found["value"]
+    if _HARMLESS_VALUE.fullmatch(value):
+        return False
+    if _COUNT_NAME.search(name) and _NUMBER.fullmatch(value):
+        return False  # max_tokens = 4096
+    if found["sign"]:
+        return True
+    text = found.string
+    line_start = text.rfind("\n", max(0, found.start() - 300), found.start()) + 1
+    before = text[max(line_start, found.start() - 300) : found.start()]
+    if re.search(r"(?:login|user|username)\s+\S+\s+$", before):
+        return True
+    if name.lower() in ("pass", "pwd") and re.search(r"(?:^|\s)$", before):
+        return False  # An ordinary word: tests must pass 100% of the time.
+    return bool(
+        value[0] in "\"'"
+        or re.search(r"--[\w-]*$", before)
+        or re.search(r"\bset\s+(?:-\w+\s+)*\w*$", before)  # fish
+        or (re.search(r"\d", value) and not value.isdigit())
+        # A line of its own: "smtp_password x"
+        or (re.search(r"^\W*[\w-]*$", before) and _LINE_END.match(text, found.end()))
+    )
+
+
 def redact(text: str) -> str:
     """Replace secret values with `***` and keep the rest of the text."""
+
+    def hide(found: re.Match[str]) -> str:
+        if not _is_secret(found):
+            return found[0]
+        return found[0].removesuffix(found["value"]) + "***"
+
     text = _secret_value.sub("***", text)
-    text = _cookies.sub(r"\1***", text)
-    text = _piped.sub(r"\1*** ", text)
-    text = _quoted_option.sub(r"\1***", text)
-    return _after_prefix.sub(r"\1***", text)
+    for pattern in (_PLAIN, _IN_COMMAND):
+        text = pattern.sub(lambda found: f"{found[found.lastindex or 0]}***", text)
+    return _NAMED_VALUE.sub(hide, text)
 
 
 def redact_arguments(arguments: list[str]) -> str:
@@ -212,7 +222,7 @@ def redact_arguments(arguments: list[str]) -> str:
     is_secret = False
     for argument in arguments:
         name, sign, _ = re.split("([=:]|$)", argument, maxsplit=1)  # Also "X-Api-Key: value".
-        is_named = bool(_secret_name.fullmatch(name))
+        is_named = bool(re.fullmatch(rf"[\w-]{{0,64}}?{_NAME}", name, re.I | re.X))
         safe.append("***" if is_secret else f"{name}{sign}***" if is_named and sign else argument)
         is_secret = is_named and not sign and name.startswith("-")
     # Programs that rename themselves leave empty arguments behind.

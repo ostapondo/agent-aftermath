@@ -12,6 +12,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
 
+from aftermath.actions import Action, describe
 from aftermath.models import Snapshot
 
 # Commands started by the agent inherit this variable, which proves where they came from.
@@ -70,17 +71,15 @@ class Session:
         except TypeError as error:  # For example, a newer version has saved it.
             raise ValueError(f"session {self.id} is damaged: cannot use {name}.json") from error
 
-    def log_action(self, action: str) -> None:
+    def log_action(self, tool: str, text: str) -> None:
+        moment, label, fingerprints = describe(tool, text, time.time())
         descriptor = os.open(
             self.folder / "actions.jsonl", os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600
         )
         with os.fdopen(descriptor, "a") as file:
-            file.write(json.dumps([time.time(), action]) + "\n")
+            file.write(json.dumps([moment, label, sorted(fingerprints)]) + "\n")
 
-    def actions(self, since: float = 0) -> list[str]:
-        return [action for _, action in self.timed_actions(since)]
-
-    def timed_actions(self, since: float) -> list[tuple[float, str]]:
+    def actions(self, since: float = 0) -> list[Action]:
         path = self.folder / "actions.jsonl"
         if not path.exists():
             return []
@@ -88,9 +87,13 @@ class Session:
         for line in path.read_text().splitlines():
             # A full disk or a crash may leave a half-written line.
             with suppress(ValueError):
-                moment, action = json.loads(line)
-                if moment >= since:
-                    actions.append((moment, action))
+                moment, label, *fingerprints = json.loads(line)
+                if moment < since:
+                    continue
+                if fingerprints:
+                    actions.append(Action(moment, label, frozenset(fingerprints[0])))
+                else:  # Version 0.0.1 has stored the command itself.
+                    actions.append(describe("", label, moment))
         return actions
 
     def is_inside(self, session_id: str) -> bool:
@@ -120,12 +123,12 @@ class Store:
         newest_first = sorted(files, key=lambda file: file.stat().st_mtime_ns, reverse=True)
         return [Session(file.parent) for file in newest_first]
 
-    def actions_inside(self, session: Session, since: float) -> list[str]:
+    def actions_inside(self, session: Session, since: float) -> list[Action]:
         """Return what was done in a session and in those started from within it, oldest first."""
         inner = [other for other in self.sessions() if other.is_inside(session.id)]
         others = [other for other in inner if other.id != session.id]
-        timed = [action for each in (session, *others) for action in each.timed_actions(since)]
-        return [action for _, action in sorted(timed)]
+        actions = [action for each in (session, *others) for action in each.actions(since)]
+        return sorted(actions, key=lambda action: action.moment)
 
     def add_backup(self, content: bytes) -> str:
         """Store file content once and return its SHA-256, which is also its name."""

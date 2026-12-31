@@ -13,6 +13,7 @@ from aftermath.agents.agent import Agent
 from aftermath.agents.claude_code import CLAUDE_CODE
 from aftermath.agents.cursor import CURSOR
 from aftermath.storage import Store
+from tests.conftest import assert_mentions
 
 CONVERSATION = "668320d2-2fd8-4888-b33c-2a466fec86e7"
 
@@ -68,9 +69,9 @@ def test_cursor_is_asked_to_clean_up(home: Path, agent: Agent) -> None:
     else:
         assert answer["decision"] == "block"
         instructions = answer["reason"]
-    assert "~/.zshrc (mentioned in: echo x > ~/.zshrc)" in instructions
-    assert "~/.npmrc (mentioned in: echo x > ~/.npmrc; false)" in instructions
-    assert "1234" not in " ".join(Store().session(CONVERSATION).actions())
+    assert "~/.zshrc (mentioned in: echo)" in instructions
+    assert "~/.npmrc (mentioned in: echo, false)" in instructions
+    assert "1234" not in str(Store().session(CONVERSATION).actions())
     assert send(agent, "stop", status="completed", loop_count=1) == ""
 
 
@@ -84,7 +85,8 @@ def test_reading_is_no_evidence(home: Path, agent: Agent) -> None:
     assert Store().session(CONVERSATION).actions() == []
 
     send(agent, "postToolUse", tool_name="MCP:write_file", tool_input=path)
-    assert Store().session(CONVERSATION).actions() == [f"{home}/.zshrc"]
+    actions = Store().session(CONVERSATION).actions()
+    assert_mentions(actions, [f"{home}/.zshrc"])
 
 
 def test_grok_build_in_the_terminal_does_not_use_up_the_answer(

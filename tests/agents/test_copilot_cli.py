@@ -11,6 +11,7 @@ import pytest
 from aftermath import hook_settings
 from aftermath.agents.copilot_cli import COPILOT_CLI
 from aftermath.storage import Store
+from tests.conftest import assert_mentions
 
 SESSION = "0b2f7c1e-5a64-4c39-9d5e-7a1f0c3b2d11"
 
@@ -52,13 +53,13 @@ def test_copilot_is_asked_to_clean_up(home: Path) -> None:
     answer = json.loads(stop())
 
     assert answer["decision"] == "block"
-    assert "~/.zshrc (mentioned in: echo x > ~/.zshrc)" in answer["reason"]
+    assert "~/.zshrc (mentioned in: echo)" in answer["reason"]
     assert stop() == ""
 
     (home / ".npmrc").write_text("x")
     failed = {"command": "echo x > ~/.npmrc; false"}
     send("PostToolUseFailure", tool_name="bash", tool_input=failed, error="exit code 1")
-    assert "~/.npmrc (mentioned in: echo x > ~/.npmrc; false)" in stop()
+    assert "~/.npmrc (mentioned in: echo, false)" in stop()
 
 
 def test_subagent_is_not_sent_back_to_work(home: Path) -> None:
@@ -76,7 +77,8 @@ def test_arguments_in_text_form_are_understood_without_file_content(home: Path) 
     send("PostToolUse", tool_name="create", tool_input=created)
     send("PostToolUse", tool_name="create", tool_input="PIN 1234")
 
-    assert Store().session(SESSION).actions() == [f"{home}/.zshrc", f"{home}/.npmrc"]
+    actions = Store().session(SESSION).actions()
+    assert_mentions(actions, [f"{home}/.zshrc", f"{home}/.npmrc"])
     assert "~/.zshrc (mentioned in: " in stop()
 
 
@@ -87,7 +89,8 @@ def test_reading_with_an_mcp_tool_is_no_evidence(home: Path) -> None:
 
     # The name of the server says nothing about the tool.
     send("PostToolUse", tool_name="my-list-write_file", tool_input=path)
-    assert Store().session(SESSION).actions() == [f"{home}/.zshrc"]
+    actions = Store().session(SESSION).actions()
+    assert_mentions(actions, [f"{home}/.zshrc"])
 
 
 def test_hooks_run_for_tools_that_change_something() -> None:

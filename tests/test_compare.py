@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from aftermath.actions import describe
 from aftermath.collectors import files
 from aftermath.compare import compare, unreadable_sources
 from aftermath.models import Change, Item, Snapshot
@@ -47,12 +48,15 @@ def test_only_processes_started_later_count(started_at: float, expected: int) ->
         ("npm install -g eslint@9", True),
         ("npm install -g eslint-config", False),
         ("npm install -g @scope/eslint-x", False),
+        ("cat eslint.config.js", False),
+        ("npm install -g \\\n  eslint", True),
+        ("npm i -g 'eslint@^9' --registry x", True),
     ],
 )
 def test_package_is_linked_to_its_command(action: str, matches: bool) -> None:
-    [change] = compare(packages(), packages(eslint="9"), [action])
+    [change] = compare(packages(), packages(eslint="9"), [describe("", action, 5)])
 
-    assert (change.evidence == action) is matches
+    assert (change.evidence is not None) is matches
 
 
 @pytest.mark.parametrize("path", ["~/.zshrc", "$HOME/.zshrc", "{home}/.zshrc"])
@@ -60,9 +64,9 @@ def test_file_is_linked_to_its_command(home: Path, path: str) -> None:
     action = f"echo x >> {path.format(home=home)}"
     after = Snapshot(200, {"files": {"~/.zshrc": {"sha256": "x"}}})
 
-    [change] = compare(Snapshot(100, {"files": {}}), after, [action])
+    [change] = compare(Snapshot(100, {"files": {}}), after, [describe("", action, 5)])
 
-    assert change.evidence == action
+    assert (change.evidence, change.mentioned_at) == ("echo", 5)
 
 
 def test_package_manager_found_only_once_is_not_compared() -> None:
@@ -97,8 +101,20 @@ def test_new_link_to_a_watched_folder_removes_nothing(home: Path, store: Store) 
     assert {change.kind for change in compare(before, after)} == {"added"}
 
 
+@pytest.mark.parametrize(
+    "command", ["git worktree add ../fix", "claude --worktree fix", "rm -r .claude/worktrees/fix"]
+)
+def test_worktree_is_linked_to_its_command(command: str) -> None:
+    after = Snapshot(200, {"worktrees": {"~/code/fix": {"branch": "x"}}})
+    actions = [describe("", command, 5), describe("", "make fix", 6)]
+
+    [change] = compare(Snapshot(100, {"worktrees": {}}), after, actions)
+
+    assert change.mentioned_at == 5
+
+
 def test_similar_name_is_no_evidence() -> None:
-    [change] = compare(packages(), packages(eslint="9"), ["cat eslint.config.js"])
+    [change] = compare(packages(), packages(eslint="9"), [describe("", "cat eslint.config.js", 5)])
 
     assert change.evidence is None
 

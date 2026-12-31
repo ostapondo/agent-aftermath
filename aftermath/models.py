@@ -52,8 +52,9 @@ class Change:
     kind: Kind
     before: Item | None
     after: Item | None
-    # The agent's action that probably caused the change.
+    # Where the agent has mentioned it last, and when.
     evidence: str | None = None
+    mentioned_at: float = 0
 
     @property
     def key(self) -> str:

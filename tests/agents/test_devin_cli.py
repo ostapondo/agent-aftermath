@@ -57,8 +57,8 @@ def test_devin_is_asked_to_clean_up(home: Path, agent: Agent) -> None:
     answer = json.loads(send(agent, "Stop", stop_hook_active=False))
 
     assert answer["decision"] == "block"
-    assert "~/.zshrc (mentioned in: echo x > ~/.zshrc; false)" in answer["reason"]
-    assert "1234" not in " ".join(Store().session(SESSION).actions())
+    assert "~/.zshrc (mentioned in: echo, false)" in answer["reason"]
+    assert "1234" not in str(Store().session(SESSION).actions())
 
 
 @both_hooks

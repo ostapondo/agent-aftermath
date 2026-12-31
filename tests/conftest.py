@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from aftermath.actions import Action
 from aftermath.storage import Store
 
 # A test that undoes its patches must not get back to the real home folder.
@@ -85,3 +86,8 @@ def home(tmp_path: Path, tools: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 @pytest.fixture
 def store() -> Store:
     return Store()
+
+
+def assert_mentions(actions: list[Action], names: list[str]) -> None:
+    assert len(actions) == len(names)
+    assert all(action.mentions(name) for action, name in zip(actions, names, strict=True))

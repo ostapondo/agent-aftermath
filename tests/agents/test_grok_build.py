@@ -71,7 +71,7 @@ def test_grok_build_is_asked_to_clean_up(home: Path, agent: Agent) -> None:
 
     assert answer["decision"] == "block"
     assert "~/.zshrc (mentioned in: " in answer["reason"]
-    assert "1234" not in " ".join(Store().session(SESSION).actions())
+    assert "1234" not in str(Store().session(SESSION).actions())
 
 
 @both_hooks

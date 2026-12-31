@@ -27,21 +27,21 @@ def settings(home: Path) -> Path:
                 "tool_name": "run_shell_command",
                 "tool_input": {"command": "echo x > ~/.zshrc", "is_background": False},
             },
-            "echo x > ~/.zshrc",
+            "echo",
         ),
         (
             {
                 "tool_name": "write_file",
                 "tool_input": {"file_path": "~/.zshrc", "content": "PIN 1234"},
             },
-            "~/.zshrc",
+            "write_file",
         ),
         (
             {
                 "tool_name": "replace",
                 "tool_input": {"file_path": "~/.zshrc", "instruction": "x", "new_string": "1234"},
             },
-            "~/.zshrc",
+            "replace",
         ),
         (
             {
@@ -49,7 +49,7 @@ def settings(home: Path) -> Path:
                 "tool_input": {"destination": "~/.zshrc", "note": "1234"},
                 "mcp_context": {"server_name": "files", "tool_name": "move"},
             },
-            "~/.zshrc",
+            "mcp__files__move",
         ),
     ],
 )

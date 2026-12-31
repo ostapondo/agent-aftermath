@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from aftermath.actions import describe
 from aftermath.collectors import python_packages, take_snapshot
 from aftermath.compare import compare
 from aftermath.storage import Store
@@ -74,7 +75,7 @@ def test_pip_packages_of_every_python_are_listed(home: Path, store: Store) -> No
     (home / ".pyenv/versions/3.13").symlink_to("3.13.1")
     after = take_snapshot(store, "test", before)
 
-    action = "pip3 install demo_tool"
+    action = describe("Bash", "pip3 install demo_tool", 5)
     changes = [c for c in compare(before, after, [action]) if c.source == "pip"]
 
     assert {change.name: (change.after or {})["version"] for change in changes} == {
@@ -82,7 +83,7 @@ def test_pip_packages_of_every_python_are_listed(home: Path, store: Store) -> No
         "demo-tool (in ~/Library/Python/3.15/lib/python/site-packages)": "2.0",
         "old (in ~/.pyenv/versions/3.13.1/lib/python3.13/site-packages)": "3.0",
     }
-    assert [change.evidence for change in changes] == [action, action, None]
+    assert [change.mentioned_at for change in changes] == [5, 5, 0]
     pip = "PIP_BREAK_SYSTEM_PACKAGES=1"
     assert [command_for(change) for change in changes] == [
         f"{pip} python3.12 -m pip uninstall demo-tool",

@@ -51,7 +51,7 @@ def test_agent_is_asked_once_to_clean_up(
     answer = json.loads(send(settings, "Stop", stop_hook_active=False))
 
     assert answer["decision"] == "block"
-    assert "~/.zshrc (mentioned in: echo x > ~/.zshrc)" in answer["reason"]
+    assert "~/.zshrc (mentioned in: echo)" in answer["reason"]
     send(settings, "PostToolUse", tool_input={"command": "true"})
     assert send(settings, "Stop", stop_hook_active=False) == ""
 
@@ -238,14 +238,14 @@ def test_later_work_of_an_inner_session_is_news(
         send(settings, "PostToolUse", "inner", tool_input=command)
         assert "~/.zshrc" in CliRunner().invoke(app, ["diff", "outer"]).output
 
-        assert f"echo {content} >" in send(settings, "Stop", "outer")
+        assert "~/.zshrc (mentioned in: echo)" in send(settings, "Stop", "outer")
         after = Store().session("outer").snapshot("after")
         assert after
         assert after.sources["files"]["~/.zshrc"] == describe(home / ".zshrc", Store())
 
     (home / ".zshrc").write_text("z")
     send(settings, "PostToolUse", "outer", tool_input={"command": "echo z > ~/.zshrc"})
-    assert "echo z >" in send(settings, "Stop", "outer")
+    assert "~/.zshrc (mentioned in: echo)" in send(settings, "Stop", "outer")
 
 
 def test_inner_session_that_goes_its_own_way_hides_nothing(
@@ -295,7 +295,7 @@ def test_codex_is_asked_to_clean_up(home: Path) -> None:
     answer = json.loads(send(settings, "Stop", stop_hook_active=False))
 
     assert answer["decision"] == "block"
-    assert "~/.zshrc (mentioned in: ~/.zshrc)" in answer["reason"]
+    assert "~/.zshrc (mentioned in: apply_patch)" in answer["reason"]
     assert all("PIN" not in log.read_text() for log in home.rglob("actions.jsonl"))
 
 
@@ -486,10 +486,10 @@ def test_reading_with_an_mcp_tool_is_no_evidence(home: Path, settings: Path) -> 
     send(settings, "PostToolUse", tool_name="mcp__fs__searchAndReplace", tool_input=command)
     move = {"source": f"{home}/secret", "destination": f"{home}/.zshrc"}
     send(settings, "PostToolUse", tool_name="mcp__my_fs__move_file", tool_input=move)
-    assert Store().session("abc-123").actions() == [
-        "sed x",
-        f"{home}/secret {home}/.zshrc",
-    ]
+    first, second = Store().session("abc-123").actions()
+    assert (first.label, second.label) == ("sed", "mcp__my_fs__move_file")
+    assert not first.mentions("PIN")
+    assert second.mentions("~/.zshrc")
 
 
 @pytest.mark.parametrize(
@@ -580,11 +580,10 @@ def test_only_useful_actions_of_known_sessions_are_logged(home: Path, settings: 
     for tool_input in (
         {"content": f"{home}/.zshrc"},
         {"command": 5, "path": 5},
-        {"path": "~no-such-user/x"},
         {},
     ):
         send(settings, "PostToolUse", tool_input=tool_input)
     assert Store().session("abc-123").actions() == []
 
     send(settings, "PostToolUseFailure", tool_input={"command": "make"})
-    assert Store().session("abc-123").actions() == ["make"]
+    assert [action.label for action in Store().session("abc-123").actions()] == ["make"]

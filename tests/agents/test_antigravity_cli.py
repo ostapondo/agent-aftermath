@@ -10,6 +10,7 @@ import pytest
 from aftermath import hook_settings
 from aftermath.agents.antigravity_cli import ANTIGRAVITY_CLI
 from aftermath.storage import Store
+from tests.conftest import assert_mentions
 
 ID = "ec33ebf9-0cba-4100-8142-c61503f6c587"
 
@@ -69,7 +70,7 @@ def test_agent_is_asked_to_clean_up(home: Path) -> None:
     answer = json.loads(stop())
 
     assert answer["decision"] == "continue"
-    assert "~/.zshrc (mentioned in: echo x > ~/.zshrc)" in answer["reason"]
+    assert "~/.zshrc (mentioned in: echo)" in answer["reason"]
     assert stop() == ""
 
 
@@ -82,7 +83,8 @@ def test_only_paths_of_files_are_kept(home: Path) -> None:
         use_tool("call_mcp_tool", ServerName="fs", ToolName=tool, Arguments={"path": path})
         use_tool(f"mcp_fs_{tool}", path=path)
 
-    assert Store().session(ID).actions() == [path] * 4
+    actions = Store().session(ID).actions()
+    assert_mentions(actions, [path] * 4)
     assert not is_matched("read_file")
 
 
@@ -101,7 +103,7 @@ def test_main_agent_answers_for_its_subagents(home: Path) -> None:
     use_tool("run_command", "subagent", CommandLine="echo x > ~/.zshrc")
 
     assert stop("subagent") == ""
-    assert "mentioned in: echo x > ~/.zshrc" in stop()
+    assert "~/.zshrc (mentioned in: echo" in stop()
 
 
 def test_other_hooks_are_kept() -> None:

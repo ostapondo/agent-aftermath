@@ -10,6 +10,7 @@ import pytest
 from aftermath import hook_settings
 from aftermath.agents.goose import GOOSE
 from aftermath.storage import Store
+from tests.conftest import assert_mentions
 
 
 @pytest.fixture
@@ -46,7 +47,7 @@ def test_agent_is_asked_to_clean_up(home: Path, hooks_file: Path) -> None:
     answer = json.loads(send(hooks_file, "Stop", last_assistant_message="Done."))
 
     assert answer["decision"] == "block"
-    assert "~/.zshrc (mentioned in: echo x > ~/.zshrc)" in answer["reason"]
+    assert "~/.zshrc (mentioned in: echo)" in answer["reason"]
     assert send(hooks_file, "Stop", last_assistant_message="Done.") == ""
 
 
@@ -58,7 +59,8 @@ def test_only_paths_of_changed_files_are_kept(home: Path, hooks_file: Path) -> N
     for tool in ("fs__read_file", "fs__write_file"):
         use_tool(hooks_file, tool, path=path)
 
-    assert Store().session("abc-123").actions() == [path] * 3
+    actions = Store().session("abc-123").actions()
+    assert_mentions(actions, [path] * 3)
 
 
 @pytest.mark.parametrize("event", ["PostToolUse", "PostToolUseFailure"])

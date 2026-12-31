@@ -286,7 +286,7 @@ def test_undo_works_when_the_saved_end_could_not_read_files(home: Path) -> None:
     session = Store().sessions()[0]
     session.save_snapshot("after", Snapshot(0, {}, {"files": "too many"}))
     session.save("progress", {"actions": 0})
-    session.log_action("echo x > ~/.zshrc")
+    session.log_action("Bash", "echo x > ~/.zshrc")
     (home / ".zshrc").write_text("x")
 
     result = CliRunner().invoke(app, ["undo", session.id], input="y\n")
