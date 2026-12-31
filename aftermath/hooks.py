@@ -91,9 +91,9 @@ def on_stop(session: Session, store: Store, *, already_asked: bool) -> str | Non
     if before is None:
         return None
     progress = session.load("progress") or {}
-    actions = session.actions()
-    new_actions = actions[progress.get("actions", 0) :]
+    last_check = session.snapshot("after") or before
     after = take_snapshot(store, session.id, before)
+    new_actions = store.actions_inside(session, since=last_check.created_at)
     if new_actions or not progress:
         # Later changes may be the user's own, and undo must not take them back.
         session.save_snapshot("after", after)
@@ -127,9 +127,7 @@ def on_stop(session: Session, store: Store, *, already_asked: bool) -> str | Non
         # Nothing may be said now, so what came back waits for the next time.
         returned = {change.key for change in changes if asked.get(change.key) == "gone"}
         asked = {key: digest for key, digest in asked.items() if key not in returned}
-    session.save(
-        "progress", {"actions": len(actions), "asked": asked, "unreadable": asked_unreadable}
-    )
+    session.save("progress", {"asked": asked, "unreadable": asked_unreadable})
     return instructions
 
 
