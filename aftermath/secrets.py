@@ -4,6 +4,7 @@ All repetitions that can overlap are bounded, because a file may hold one very l
 """
 
 import re
+import shlex
 from fnmatch import fnmatch
 from pathlib import Path
 
@@ -108,6 +109,8 @@ _OPTIONS = (
 _OTHERS = (
     r"--[\w-]{0,64}" + SECRET_NAME + r"[\"']\s*,\s*",  # "--api-key", in a list of arguments
     r"--[\w-]{0,64}" + SECRET_NAME + r"\s+",
+    r"--(?:[\w-]{0,64}-)?(?:pass|pwd|requirepass|credentials)\s+",
+    r"[?&](?:key|sig|signature)=",  # Signed links
     SECRET_NAME + r"</(?:key|string)>\s{0,200}<string>",  # LaunchAgents
     r"<[\w.:-]{0,64}" + SECRET_NAME + ">",  # <password>
     r"<pass(?:\s[^<>]{0,100})?>",  # FileZilla
@@ -159,6 +162,8 @@ _piped = re.compile(
 )
 _quoted_option = re.compile(rf"('--?[\w-]{{0,64}}{SECRET_NAME}=|'-p)[^']*", re.IGNORECASE)
 
+_secret_option = re.compile(rf"--?[\w-]{{0,64}}{SECRET_NAME}", re.IGNORECASE)
+
 
 def is_secret_file(path: Path, content: bytes) -> bool:
     # A link may have a harmless name.
@@ -186,3 +191,18 @@ def redact(text: str) -> str:
     text = _piped.sub(r"\1*** ", text)
     text = _quoted_option.sub(r"\1***", text)
     return _after_prefix.sub(r"\1***", text)
+
+
+def redact_arguments(arguments: list[str]) -> str:
+    """Return a command without its secrets. Here it is known where each argument ends."""
+    safe: list[str] = []
+    is_secret = False
+    for argument in arguments:
+        name, equals, _ = argument.partition("=")
+        is_option = bool(_secret_option.fullmatch(name))
+        safe.append("***" if is_secret else f"{name}=***" if is_option and equals else argument)
+        is_secret = is_option and not equals
+    # Programs that rename themselves leave empty arguments behind.
+    while safe and not safe[-1]:
+        safe.pop()
+    return redact(shlex.join(safe)).replace("'***'", "***")

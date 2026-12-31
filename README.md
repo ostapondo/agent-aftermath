@@ -113,6 +113,8 @@ Exit code 1 means you left something behind: clean it up or explain why it stays
 - Changes made by you or other programs at the same time also show up.
 - Only the usual folders of version managers and downloads are checked, not those moved by a setting.
 - Files that look secret, are over 1 MB or are behind a linked folder cannot be restored.
+- A program that renames itself, such as the server of Next.js, is listed as "not known who started it"
+  on macOS, or missed if it has no port.
 - Some processes without a port are missed: macOS hides who started its own programs, such as
   `sleep`, and most agents do not pass the mark of `aftermath` on to them. For these, use
   `aftermath run -- <agent>`, with Codex as `aftermath run -- codex --no-daemon`.

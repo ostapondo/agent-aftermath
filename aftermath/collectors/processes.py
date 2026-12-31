@@ -1,12 +1,11 @@
 """Track processes that the agent started or that listen on a port."""
 
-import shlex
 from collections.abc import Collection
 
 import psutil
 
 from aftermath.models import Item
-from aftermath.secrets import redact
+from aftermath.secrets import redact_arguments
 from aftermath.storage import SESSION_VARIABLE
 
 # On macOS, psutil raises SystemError if a process ends while it is being read.
@@ -53,7 +52,7 @@ def _describe(process: psutil.Process, session_id: str, outer_ids: Collection[st
         return None
     return {
         "pid": process.pid,
-        "command": redact(shlex.join(process.cmdline())) or process.name(),
+        "command": redact_arguments(process.cmdline()) or process.name(),
         "ports": ports,
         "started_at": process.create_time(),
         "from_agent": session_id in owners,

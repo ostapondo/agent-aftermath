@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from aftermath.secrets import is_secret_file, redact
+from aftermath.secrets import is_secret_file, redact, redact_arguments
 
 # Joined from two parts, so that secret scanners do not take them for real tokens.
 TOKENS = [
@@ -100,6 +100,8 @@ def test_known_tokens_are_removed(token: str) -> None:
             "pip install -i https://hunter2hunter2@r.com/simple",
             "pip install -i https://***@r.com/simple",
         ),
+        ("redis-server --requirepass hunter2", "redis-server --requirepass ***"),
+        ("curl 'https://x.com/a?sig=hunter2'", "curl 'https://x.com/a?sig=***'"),
         ("run ['--token', 'hunter2', 'x']", "run ['--token', ***, 'x']"),
     ],
 )
@@ -240,3 +242,16 @@ def test_long_lines_are_fast(piece: str) -> None:
     is_secret_file(Path("settings.conf"), text.encode())
 
     assert time.process_time() - started < 3
+
+
+@pytest.mark.parametrize(
+    ("arguments", "expected"),
+    [
+        (["db", "--password=it's hunter2"], "db '--password=***'"),
+        (["db", "--db-password", "it's -hunter2", "x"], "db --db-password *** x"),
+        (["next-server (v15)", "", ""], "'next-server (v15)'"),
+        (["node", "server.js", "--port=1"], "node server.js --port=1"),
+    ],
+)
+def test_arguments_of_a_process(arguments: list[str], expected: str) -> None:
+    assert redact_arguments(arguments) == expected
