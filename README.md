@@ -42,21 +42,24 @@ New sessions of these agents now check themselves after every task:
 |---|---|---|
 | Claude Code | yes | |
 | Codex | yes | Approve the hooks first: type `/hooks` |
-| Qwen Code | not yet | |
-| Factory Droid | not yet | |
-| Gemini CLI | not yet | Works only in folders that you trust: type `/permissions` |
-| OpenCode | not yet | Needs version 2.4 or newer |
-| Amp | not yet | `amp -x` also needs `--plugin-ready-timeout` |
-| Antigravity CLI | not yet | The Antigravity app and IDE use the same hooks |
-| Kimi Code | not yet | |
-| Goose | not yet | |
-| Kiro CLI | not yet | Kiro IDE uses the same hooks; sessions with `--v2` have none |
-| GitHub Copilot CLI | not yet | Also checks sessions with the Copilot harness in VS Code |
-| Cursor (Grok Build) | not yet | Uses the hooks of Claude Code if you have it. Keep "Include Third-Party Plugins, Skills, and Other Configs" on in its settings |
-| Grok Build in the terminal | not yet | Uses the hooks of Claude Code if you have it. Do not turn them off under `[compat.claude]` in its settings |
-| Devin CLI | not yet | Uses the hooks of Claude Code if you have it. Do not set `read_config_from.claude` to `false`. Without Claude Code, `~/.config/devin/config.json` must not have comments |
+| Qwen Code | [not yet](https://github.com/ostapondo/agent-aftermath/issues/37) | |
+| Factory Droid | [not yet](https://github.com/ostapondo/agent-aftermath/issues/38) | |
+| Gemini CLI | [not yet](https://github.com/ostapondo/agent-aftermath/issues/39) | Works only in folders that you trust: type `/permissions` |
+| OpenCode | [not yet](https://github.com/ostapondo/agent-aftermath/issues/40) | Needs version 2.4 or newer |
+| Amp | [not yet](https://github.com/ostapondo/agent-aftermath/issues/41) | `amp -x` also needs `--plugin-ready-timeout` |
+| Antigravity CLI | [not yet](https://github.com/ostapondo/agent-aftermath/issues/42) | The Antigravity app and IDE use the same hooks |
+| Kimi Code | [not yet](https://github.com/ostapondo/agent-aftermath/issues/43) | |
+| Goose | [not yet](https://github.com/ostapondo/agent-aftermath/issues/44) | |
+| Kiro CLI | [not yet](https://github.com/ostapondo/agent-aftermath/issues/45) | Kiro IDE uses the same hooks; sessions with `--v2` have none |
+| GitHub Copilot CLI | [not yet](https://github.com/ostapondo/agent-aftermath/issues/46) | Also checks sessions with the Copilot harness in VS Code |
+| Cursor (Grok Build) | [not yet](https://github.com/ostapondo/agent-aftermath/issues/47) | Uses the hooks of Claude Code if you have it. Keep "Include Third-Party Plugins, Skills, and Other Configs" on in its settings |
+| Grok Build in the terminal | [not yet](https://github.com/ostapondo/agent-aftermath/issues/48) | Uses the hooks of Claude Code if you have it. Do not turn them off under `[compat.claude]` in its settings |
+| Devin CLI | [not yet](https://github.com/ostapondo/agent-aftermath/issues/49) | Uses the hooks of Claude Code if you have it. Do not set `read_config_from.claude` to `false`. Without Claude Code, `~/.config/devin/config.json` must not have comments |
 
 After an upgrade, run `aftermath install-hooks` again.
+
+Do you use an agent that says "not yet"? Follow the link and [help test it](CONTRIBUTING.md#test-a-coding-agent);
+it takes about ten minutes.
 
 **Another agent, or no hooks?** Run it through `aftermath`:
 
