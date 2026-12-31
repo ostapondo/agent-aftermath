@@ -65,6 +65,7 @@ def home(tmp_path: Path, tools: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("PATH", f"{tools}:/usr/bin:/bin")
     monkeypatch.delenv("AFTERMATH_STORE", raising=False)
     monkeypatch.delenv("AFTERMATH_SESSION", raising=False)
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     monkeypatch.delenv("CODEX_HOME", raising=False)
     monkeypatch.delenv("QWEN_HOME", raising=False)
     monkeypatch.delenv("GEMINI_CLI_HOME", raising=False)
