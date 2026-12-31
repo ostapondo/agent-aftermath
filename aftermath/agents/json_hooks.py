@@ -58,6 +58,9 @@ def _group(tools: str | None, command: str) -> dict[str, Any]:
 def _without_ours(settings: dict[str, Any]) -> dict[str, Any]:
     events = {}
     for event, groups in (settings.get("hooks") or {}).items():
+        if not groups or not isinstance(groups, list):
+            events[event] = groups  # Some agents keep switches next to the events.
+            continue
         cleaned = [(group, _without_our_commands(group)) for group in groups]
         # Only groups that we emptied are dropped.
         if remaining := [new for old, new in cleaned if new == old or new["hooks"]]:
@@ -68,6 +71,6 @@ def _without_ours(settings: dict[str, Any]) -> dict[str, Any]:
 
 def _without_our_commands(group: dict[str, Any]) -> dict[str, Any]:
     """Keep the user's own hooks, even when they share a group with ours."""
-    if "hooks" not in group:
+    if isinstance(group, str) or "hooks" not in group:
         return group
     return {**group, "hooks": [h for h in group["hooks"] if not is_ours(h.get("command", ""))]}
