@@ -109,7 +109,7 @@ _OPTIONS = (
 _OTHERS = (
     r"(?<!-)--[\w-]{0,64}" + SECRET_NAME + r"[\"']\s*,\s*",  # "--api-key", in a list of arguments
     r"(?<!-)--[\w-]{0,64}" + SECRET_NAME + r"\s+",
-    r"--(?:[\w-]{0,64}-)?(?:pass|pwd|requirepass|credentials)\s+",
+    r"(?<!-)--(?:[\w-]{0,64}-)?(?:pass|pwd|requirepass|credentials)\s+",
     r"[?&](?:key|sig|signature)=",  # Signed links
     SECRET_NAME + r"</(?:key|string)>\s{0,200}<string>",  # LaunchAgents
     r"<[\w.:-]{0,64}" + SECRET_NAME + ">",  # <password>
