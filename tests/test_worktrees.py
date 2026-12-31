@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from aftermath.actions import describe
 from aftermath.cli import app
 from aftermath.collectors import take_snapshot
 from aftermath.compare import compare
@@ -33,13 +34,15 @@ def test_forgotten_worktree_is_reported(project: Path, store: Store) -> None:
     (project.parent / "old/notes.txt").write_text("work in a known worktree")
     after = take_snapshot(store, "test", before)
 
-    changes = compare(before, after, ["git worktree add ../fix", "make fix"])
+    changes = compare(
+        before, after, [describe("", "git worktree add ../fix", 1), describe("", "make fix", 2)]
+    )
     # Other programs of whoever runs the tests may open ports meanwhile.
     [change] = [change for change in changes if change.source != "processes"]
 
     assert (change.kind, Path(change.name).name) == ("added", "fix")
     assert change.after == {"branch": "fix", "uncommitted": True}
-    assert change.evidence == "git worktree add ../fix"
+    assert change.mentioned_at == 1
 
 
 @pytest.mark.parametrize("with_git", [True, False])

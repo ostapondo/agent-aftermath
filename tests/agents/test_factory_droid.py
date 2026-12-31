@@ -19,15 +19,15 @@ def settings(home: Path) -> Path:
 @pytest.mark.parametrize(
     ("tool", "tool_input", "evidence"),
     [
-        ("Execute", {"command": "echo x > ~/.zshrc"}, "echo x > ~/.zshrc"),
-        ("Create", {"file_path": "~/.zshrc", "content": "PIN 1234"}, "~/.zshrc"),
+        ("Execute", {"command": "echo x > ~/.zshrc"}, "echo"),
+        ("Create", {"file_path": "~/.zshrc", "content": "PIN 1234"}, "Create"),
         (
             "ApplyPatch",
             {"input": "*** Begin Patch\n*** Add File: ~/.zshrc\n+PIN 1234\n*** End Patch"},
-            "~/.zshrc",
+            "ApplyPatch",
         ),
-        ("ApplyPatch", {"input": "*** Update File: ~/.zshrc\n+PIN 1234"}, "~/.zshrc"),
-        ("files___move", {"destination": "~/.zshrc", "note": "PIN 1234"}, "~/.zshrc"),
+        ("ApplyPatch", {"input": "*** Update File: ~/.zshrc\n+PIN 1234"}, "ApplyPatch"),
+        ("files___move", {"destination": "~/.zshrc", "note": "PIN 1234"}, "mcp__files__move"),
     ],
 )
 def test_droid_is_asked_to_clean_up(
@@ -55,7 +55,7 @@ def test_parent_is_asked_about_the_work_of_its_subagent(home: Path, settings: Pa
 
     answer = send(settings, "Stop", "parent", stop_hook_active=False)
 
-    assert "~/.zshrc (mentioned in: echo x > ~/.zshrc)" in json.loads(answer)["reason"]
+    assert "~/.zshrc (mentioned in: echo)" in json.loads(answer)["reason"]
     assert "SubagentStop" not in FACTORY_DROID.events
 
 

@@ -1,16 +1,18 @@
 """Find what changed between two snapshots and what probably caused it."""
 
-import re
 from collections.abc import Sequence
 from pathlib import Path
 
+from aftermath.actions import Action
 from aftermath.models import Change, Item, Kind, Snapshot
 
 # Linux knows the boot time only in whole seconds, so a process may seem to start too early.
 _START_TIME_ERROR = 1.1
+# "git worktree add", "claude --worktree" and usual folders
+_WORKTREE_WORDS = ("worktree", "--worktree", "worktrees", ".worktrees")
 
 
-def compare(before: Snapshot, after: Snapshot, actions: Sequence[str] = ()) -> list[Change]:
+def compare(before: Snapshot, after: Snapshot, actions: Sequence[Action] = ()) -> list[Change]:
     """Return the changes in every source that both snapshots could read."""
     changes = []
     for source in before.sources.keys() & after.sources.keys():
@@ -27,7 +29,9 @@ def compare(before: Snapshot, after: Snapshot, actions: Sequence[str] = ()) -> l
                 continue
             if source == "processes" and not _started_after(new, before.created_at):
                 continue
-            changes.append(Change(source, name, kind, old, new, _evidence(source, name, actions)))
+            found = _last_mention(source, name, actions)
+            evidence = (found.label, found.moment) if found else ()
+            changes.append(Change(source, name, kind, old, new, *evidence))
     return sorted(changes, key=lambda change: (change.source, change.name))
 
 
@@ -72,19 +76,14 @@ def _started_after(process: Item | None, moment: float) -> bool:
     return process is not None and process["started_at"] > moment - _START_TIME_ERROR
 
 
-def _evidence(source: str, name: str, actions: Sequence[str]) -> str | None:
+def _last_mention(source: str, name: str, actions: Sequence[Action]) -> Action | None:
     if source == "processes":
         return None  # A process proves its origin with the session variable instead.
     if source == "worktrees":
         # Commands usually name a worktree by a relative path, such as ../fix.
         name = Path(name).name
-        actions = [action for action in actions if "worktree" in action]
+        actions = [action for action in actions if any(map(action.mentions, _WORKTREE_WORDS))]
     if source == "pip":
         name = name.partition(" ")[0]  # Without the folder it is in.
-    # "~/.zshrc" may also be written as "$HOME/.zshrc" or "/Users/me/.zshrc".
-    words = re.escape(name.removeprefix("~/"))
-    if source == "pip":
-        words = words.replace(r"\-", "[-_.]")  # All the same to pip.
-    pattern = re.compile(rf"(?<![\w@.-]){words}(?!\.?[\w-])")
-    home = str(Path.home())
-    return next((a for a in reversed(actions) if pattern.search(a.replace(home, "~"))), None)
+    is_pip = source == "pip"
+    return next((a for a in reversed(actions) if a.mentions(name, is_pip=is_pip)), None)

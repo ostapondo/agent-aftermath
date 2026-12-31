@@ -64,7 +64,7 @@ def test_agent_is_asked_to_clean_up(home: Path, config: Path) -> None:
 
     decision = answer["hookSpecificOutput"]
     assert decision["permissionDecision"] == "deny"
-    assert "~/.zshrc (mentioned in: echo x > ~/.zshrc)" in decision["permissionDecisionReason"]
+    assert "~/.zshrc (mentioned in: echo)" in decision["permissionDecisionReason"]
 
 
 def test_other_settings_keep_every_byte(config: Path) -> None:

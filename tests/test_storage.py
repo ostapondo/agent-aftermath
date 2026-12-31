@@ -27,12 +27,12 @@ def test_nested_session_belongs_to_the_outer_one(monkeypatch: pytest.MonkeyPatch
 def test_half_written_action_does_not_hide_the_others(store: Store) -> None:
     session = store.session("x")
     session.save("before", {})
-    session.log_action("one")
+    session.log_action("one", "x")
     with (session.folder / "actions.jsonl").open("a") as file:
         file.write('[1, "tw\n')
-    session.log_action("three")
+    session.log_action("three", "x")
 
-    assert session.actions() == ["one", "three"]
+    assert [action.label for action in session.actions()] == ["one", "three"]
 
 
 def test_failed_write_leaves_nothing_behind(home: Path) -> None:

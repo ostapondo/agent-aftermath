@@ -58,7 +58,7 @@ def test_agent_is_asked_to_clean_up(home: Path, hooks_file: Path) -> None:
     assert "~/.zshrc (mentioned in: " in answer["reason"]
     assert send(hooks_file, "Stop") == ""
     [log] = home.rglob("actions.jsonl")
-    assert "echo x > ~/.zshrc" in log.read_text()
+    assert "echo x" not in log.read_text()
     assert "PIN" not in log.read_text()
 
 

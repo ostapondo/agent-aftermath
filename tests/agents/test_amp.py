@@ -8,6 +8,7 @@ from javascript import needs_javascript, play
 from aftermath import hook_settings
 from aftermath.agents.amp import AMP
 from aftermath.storage import Store
+from tests.conftest import assert_mentions
 
 START = {"on": "agent.start", "thread": {"id": "T-main"}, "message": "Hello", "id": 1}
 END = {"on": "agent.end", "thread": {"id": "T-main"}, "message": "Hello", "status": "done"}
@@ -29,7 +30,7 @@ def test_agent_is_asked_once_to_clean_up(home: Path) -> None:
 
     assert (started, result, asked_again) == ({}, None, None)
     assert asked["action"] == "continue"
-    assert "~/.zshrc (mentioned in: echo x >> ~/.zshrc)" in asked["userMessage"]
+    assert "~/.zshrc (mentioned in: echo)" in asked["userMessage"]
 
 
 @needs_javascript
@@ -42,7 +43,8 @@ def test_work_of_a_sub_agent_belongs_to_the_main_thread(home: Path) -> None:
 
     assert sub_agent is None
     assert "~/.zshrc (mentioned in: " in main["userMessage"]
-    assert Store().session("T-main").actions() == [zshrc]
+    actions = Store().session("T-main").actions()
+    assert_mentions(actions, [zshrc])
 
 
 @needs_javascript
@@ -58,7 +60,7 @@ def test_sub_agent_of_a_sub_agent_belongs_to_the_main_thread(home: Path) -> None
 
     assert (deep_end, sub_end) == (None, None)
     assert "~/.zshrc" in main_end["userMessage"]
-    assert Store().session("T-main").actions() == ["true"]
+    assert [action.label for action in Store().session("T-main").actions()] == ["true"]
 
 
 @needs_javascript
@@ -80,7 +82,8 @@ def test_only_changes_are_logged(home: Path) -> None:
     reading = [tool(name, path) for name in ("Read", "mcp__files__read_file")]
     play(AMP, START, *reading, tool("mcp__files__move_file", path))
 
-    assert Store().session("T-main").actions() == [f"{home}/.zshrc"]
+    actions = Store().session("T-main").actions()
+    assert_mentions(actions, [f"{home}/.zshrc"])
 
 
 @needs_javascript

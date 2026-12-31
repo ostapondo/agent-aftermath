@@ -8,6 +8,7 @@ from javascript import needs_javascript, play
 from aftermath import hook_settings
 from aftermath.agents.opencode import OPENCODE
 from aftermath.storage import Store
+from tests.conftest import assert_mentions
 
 PROMPT = {"hook": "session.prompt", "sessionID": "ses_main"}
 IDLE = {"hook": "session.experimental.idle", "sessionID": "ses_main", "background": []}
@@ -27,7 +28,7 @@ def test_agent_is_asked_once_to_clean_up(home: Path) -> None:
     [message] = play(OPENCODE, PROMPT, shell, IDLE, IDLE)
 
     assert message["sessionID"] == "ses_main"
-    assert "~/.zshrc (mentioned in: echo x >> ~/.zshrc)" in message["text"]
+    assert "~/.zshrc (mentioned in: echo)" in message["text"]
 
 
 @needs_javascript
@@ -43,7 +44,8 @@ def test_work_of_a_sub_agent_belongs_to_the_main_session(home: Path) -> None:
 
     assert message["sessionID"] == "ses_main"
     assert "~/.zshrc (mentioned in: " in message["text"]
-    assert Store().session("ses_main").actions() == [zshrc]
+    actions = Store().session("ses_main").actions()
+    assert_mentions(actions, [zshrc])
 
 
 @needs_javascript
@@ -79,11 +81,9 @@ def test_only_changes_are_logged_without_file_content(home: Path) -> None:
         files_server("move_file"),
     )
 
-    assert Store().session("ses_main").actions() == [
-        f"{home}/.profile",
-        f"{home}/.npmrc",
-        f"{home}/.zshrc",
-    ]
+    actions = Store().session("ses_main").actions()
+    assert_mentions(actions, ["~/.profile", "~/.npmrc", "~/.zshrc"])
+    assert not any(action.mentions("PIN") for action in actions)
 
 
 @needs_javascript
