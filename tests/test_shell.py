@@ -1,0 +1,36 @@
+from pathlib import Path
+
+import pytest
+
+from aftermath import shell
+
+# Prints which version was used, or fails like Corepack if that version is not downloaded.
+FAKE_COREPACK = """#!/bin/sh
+[ "$COREPACK_ENABLE_NETWORK" = 0 ] || { echo "used the network"; exit 0; }
+[ "$COREPACK_ENABLE_PROJECT_SPEC" = 0 ] && version=usual || version=project
+[ -f "$HOME/$version" ] || { echo "Network access disabled" >&2; exit 1; }
+echo $version
+"""
+
+
+@pytest.mark.parametrize(
+    ("downloaded", "used"),
+    [(["usual", "project"], "usual"), (["usual"], "usual"), (["project"], "project"), ([], "")],
+)
+def test_corepack_uses_only_downloaded_versions(
+    home: Path, monkeypatch: pytest.MonkeyPatch, downloaded: list[str], used: str
+) -> None:
+    program = home / "corepack/dist/pnpm.js"
+    program.parent.mkdir(parents=True)
+    program.write_text(FAKE_COREPACK)
+    program.chmod(0o755)
+    (home / "bin").mkdir()
+    (home / "bin/pnpm").symlink_to(program)
+    monkeypatch.setenv("PATH", f"{home}/bin:/usr/bin:/bin")
+    for version in downloaded:
+        (home / version).touch()
+
+    result = shell.run("pnpm", "ls")
+
+    assert result.stdout.strip() == used
+    assert (result.returncode == 0) == bool(used)
