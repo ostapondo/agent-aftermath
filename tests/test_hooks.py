@@ -483,6 +483,25 @@ def test_reading_with_an_mcp_tool_is_no_evidence(home: Path, settings: Path) -> 
     ]
 
 
+@pytest.mark.parametrize(
+    ("tool", "is_evidence"),
+    [
+        ("mcp_my_fs_read_file", False),
+        ("mcp_my_fs_write_file", True),
+        ("mcp_my_fs_search_and_replace", True),
+        ("mcp__my_fs__mark_read", True),
+    ],
+)
+def test_mcp_tools_with_single_underscores(
+    home: Path, settings: Path, tool: str, is_evidence: bool
+) -> None:
+    hook_settings.install(CLAUDE_CODE)
+    send(settings, "SessionStart")
+    send(settings, "PostToolUse", tool_name=tool, tool_input={"path": f"{home}/.zshrc"})
+
+    assert bool(Store().session("abc-123").actions()) == is_evidence
+
+
 @pytest.mark.parametrize("events", [CLAUDE_CODE.events, CODEX.events])
 def test_hooks_run_for_mcp_tools(events: dict[str, str | None]) -> None:
     assert "PostToolUseFailure" in CLAUDE_CODE.events

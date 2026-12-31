@@ -19,8 +19,9 @@ from aftermath.models import Change
 from aftermath.secrets import redact
 from aftermath.storage import SESSION_VARIABLE, Session, Store, nested_session
 
-# Reading a file is no evidence of changing it.
-_READING_TOOL = re.compile(r"mcp__.*__(?:read|get|list|search(?!.*[Rr]eplace))")
+# Reading a file is no evidence of changing it. In names with single underscores, it is not clear
+# where the server ends, so a tool such as mcp_x_mark_read also counts as reading.
+_READING_TOOL = re.compile(r"(?:mcp__.*__|mcp_(?!_).*_)(?:read|get|list|search(?!.*[Rr]eplace))")
 # Other tool input may be file content, which must not be stored.
 _PATH_NAME = re.compile(r"(?:path|file|filename|directory|folder|source|destination)s?$", re.I)
 _PATH = re.compile(r"(?:~/|/(?!/))[^\n]{1,1000}")
