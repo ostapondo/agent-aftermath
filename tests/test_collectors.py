@@ -152,6 +152,10 @@ def test_npm_error_is_not_an_empty_list(home: Path, store: Store, output: str) -
     assert "npm" in take_snapshot(store, "test").unavailable
 
 
+# http.server looks up the name of the computer first, which takes many seconds on some of them.
+_SERVER = "import socket, time; server = socket.create_server(('127.0.0.1', 0)); time.sleep(60)"
+
+
 def wait_for_port(process: subprocess.Popen[bytes]) -> None:
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
@@ -168,7 +172,7 @@ def test_process_belongs_only_to_the_session_that_started_it(
 ) -> None:
     monkeypatch.setenv("LOGNAME", "somebody-else")  # As after `sudo` or in a container.
     server = subprocess.Popen(
-        [sys.executable, "-m", "http.server", "0", "--bind", "127.0.0.1"],
+        [sys.executable, "-c", _SERVER],
         env={**os.environ, "AFTERMATH_SESSION": "outer/mine"},
         stderr=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
