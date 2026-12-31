@@ -131,6 +131,23 @@ def test_folder_proves_nothing_when_a_program_is_needed(home: Path) -> None:
     assert not replace(CLAUDE_CODE, program="no-such-program").is_installed()
 
 
+@pytest.mark.parametrize("other", [None, "plugins/aftermath/mine", "plugins/aftermath/hooks/mine"])
+def test_only_our_own_empty_folders_are_removed(other: str | None) -> None:
+    agent = replace(
+        CLAUDE_CODE, hooks_file="plugins/aftermath/hooks/hooks.json", remove_hooks=lambda text: ""
+    )
+    hook_settings.install(agent)
+    if other:
+        (agent.current_folder() / other).touch()
+
+    hook_settings.remove(agent)
+
+    assert not agent.hooks_path().exists()
+    assert (agent.current_folder() / "plugins").is_dir()
+    assert (agent.current_folder() / "plugins/aftermath").exists() == bool(other)
+    assert not other or (agent.current_folder() / other).exists()
+
+
 def test_line_endings_stay_the_same() -> None:
     agent = replace(CLAUDE_CODE, add_hooks=lambda text, events, command: text + command)
     agent.hooks_path().parent.mkdir()
