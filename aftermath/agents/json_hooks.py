@@ -1,0 +1,67 @@
+"""Hooks in the JSON format of Claude Code, which many agents share.
+
+{"hooks": {"<event>": [{"matcher": "<tools>", "hooks": [{"type": "command", "command": "..."}]}]}}
+"""
+
+import json
+import re
+from typing import Any
+
+_OUR_COMMAND = re.compile(r" -m aftermath\.hooks(?: [a-z-]+)?$")
+
+
+def is_ours(command: str) -> bool:
+    return bool(_OUR_COMMAND.search(command))
+
+
+def add(text: str, events: dict[str, str | None], command: str) -> str:
+    settings = parse(text)
+    ours = {event: _group(tools, command) for event, tools in events.items()}
+    installed = settings.get("hooks") or {}
+    if all(group in installed.get(event, []) for event, group in ours.items()):
+        return text  # Codex approves hooks by position, so nothing is moved without need.
+    settings = _without_ours(settings)
+    hooks = settings.setdefault("hooks", {})
+    for event, group in ours.items():
+        hooks.setdefault(event, []).append(group)
+    return dump(settings)
+
+
+def remove(text: str) -> str:
+    settings = parse(text)
+    cleaned = _without_ours(settings)
+    return text if cleaned == settings else dump(cleaned)
+
+
+def parse(text: str) -> dict[str, Any]:
+    settings = json.loads(text or "{}")
+    if not isinstance(settings, dict):
+        raise ValueError("expected a JSON object")
+    return settings
+
+
+def dump(settings: dict[str, Any]) -> str:
+    return json.dumps(settings, indent=2, ensure_ascii=False) + "\n"
+
+
+def _group(tools: str | None, command: str) -> dict[str, Any]:
+    group: dict[str, Any] = {"hooks": [{"type": "command", "command": command}]}
+    return {**group, "matcher": tools} if tools else group
+
+
+def _without_ours(settings: dict[str, Any]) -> dict[str, Any]:
+    events = {}
+    for event, groups in (settings.get("hooks") or {}).items():
+        cleaned = [(group, _without_our_commands(group)) for group in groups]
+        # Only groups that we emptied are dropped.
+        if remaining := [new for old, new in cleaned if new == old or new["hooks"]]:
+            events[event] = remaining
+    others = {key: value for key, value in settings.items() if key != "hooks"}
+    return {**others, "hooks": events} if events else others
+
+
+def _without_our_commands(group: dict[str, Any]) -> dict[str, Any]:
+    """Keep the user's own hooks, even when they share a group with ours."""
+    if "hooks" not in group:
+        return group
+    return {**group, "hooks": [h for h in group["hooks"] if not is_ours(h.get("command", ""))]}

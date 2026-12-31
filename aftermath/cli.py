@@ -10,14 +10,14 @@ import sys
 import time
 from collections.abc import Callable
 from dataclasses import asdict
-from functools import partial
-from pathlib import Path
 from typing import Annotated
 
 import typer
 from rich.console import Console
 
 from aftermath import hook_settings, report, undo
+from aftermath.agents import AGENTS
+from aftermath.agents.agent import Agent
 from aftermath.collectors import take_snapshot
 from aftermath.compare import compare, unreadable_sources
 from aftermath.leftovers import leftovers
@@ -152,18 +152,19 @@ def list_sessions() -> None:
 
 @app.command()
 def install_hooks() -> None:
-    """Make Claude Code and Codex check themselves automatically after every task."""
+    """Make your agents check themselves automatically after every task."""
     if "uv/archive" in sys.executable or "/.cache/uv/" in sys.executable:
         raise typer.BadParameter("run `uv tool install agent-aftermath` first; uvx is temporary")
-    agents = [a for a in hook_settings.supported_agents() if a.settings_file.parent.is_dir()]
-    if not agents:
-        raise typer.BadParameter("found neither Claude Code nor Codex on this computer")
+    found = [agent for agent in AGENTS.values() if agent.is_installed()]
+    if not found:
+        names = ", ".join(agent.name for agent in AGENTS.values())
+        raise typer.BadParameter(f"found none of these agents on this computer: {names}")
     failed = False
-    for agent in agents:
-        if _edit_settings(agent.settings_file, partial(hook_settings.install, events=agent.events)):
+    for agent in found:
+        if _edit_hooks(agent, hook_settings.install):
             console.print(f"Hooks installed for {agent.name}. They work in new sessions.")
-            if agent.name == "Codex":
-                console.print("Codex runs them only after you approve them: type /hooks in Codex.")
+            if agent.after_install:
+                console.print(agent.after_install)
         else:
             failed = True
     if failed:
@@ -172,14 +173,14 @@ def install_hooks() -> None:
 
 @app.command()
 def remove_hooks() -> None:
-    """Stop the automatic checks in Claude Code and Codex."""
-    results = [
-        _edit_settings(agent.settings_file, hook_settings.remove)
-        for agent in hook_settings.supported_agents()
-    ]
+    """Stop the automatic checks in all agents."""
+    results = [_edit_hooks(agent, hook_settings.remove) for agent in AGENTS.values()]
     if not all(results):
         raise typer.Exit(2)
-    console.print("Hooks removed. If you have other hooks in Codex, check them with /hooks.")
+    console.print("Hooks removed.")
+    for agent in AGENTS.values():
+        if agent.after_remove and agent.is_installed():
+            console.print(agent.after_remove)
 
 
 def main() -> None:
@@ -190,11 +191,11 @@ def main() -> None:
     app()
 
 
-def _edit_settings(settings_file: Path, edit: Callable[[Path], None]) -> bool:
+def _edit_hooks(agent: Agent, edit: Callable[[Agent], None]) -> bool:
     try:
-        edit(settings_file)
+        edit(agent)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
-        errors.print(f"Did not change {settings_file}: {error}", markup=False)
+        errors.print(f"Did not change {agent.hooks_path()}: {error}", markup=False)
         return False
     return True
 

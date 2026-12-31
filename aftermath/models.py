@@ -33,7 +33,9 @@ class Snapshot:
     unavailable: dict[str, str] = field(default_factory=dict)
     # The git folder of the project, if it has one.
     repository: str | None = None
-    # Codex may keep its settings outside ~/.codex.
+    # A later version may watch more files, and those would look like new ones in this session.
+    watched: list[str] | None = None
+    # Version 0.0.1 saved this instead of the watched files.
     codex_folder: str | None = None
 
 

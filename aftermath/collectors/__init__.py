@@ -14,10 +14,10 @@ def take_snapshot(store: Store, session_id: str, before: Snapshot | None = None)
 
     Pass the first snapshot of the session to look at the same places again.
     """
-    codex_folder = before.codex_folder if before else str(files.codex_folder())
-    snapshot = Snapshot(created_at=time.time(), codex_folder=codex_folder)
+    watched = files.watched_since(before) if before else files.watched()
+    snapshot = Snapshot(created_at=time.time(), watched=watched)
     sources: dict[str, Callable[[], dict[str, Item]]] = {
-        "files": lambda: files.collect(store, files.watched(codex_folder)),
+        "files": lambda: files.collect(store, watched),
         "autostart": lambda: autostart.collect(store),
         "processes": lambda: processes.collect(
             session_id, outer_ids=store.session(session_id).load("nested") or ()

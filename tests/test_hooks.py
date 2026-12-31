@@ -10,6 +10,8 @@ import pytest
 from typer.testing import CliRunner
 
 from aftermath import hook_settings, hooks
+from aftermath.agents.claude_code import CLAUDE_CODE
+from aftermath.agents.codex import CODEX
 from aftermath.cli import app
 from aftermath.storage import Store
 
@@ -38,7 +40,7 @@ def test_agent_is_asked_once_to_clean_up(
 ) -> None:
     environment_file = home / "environment"
     monkeypatch.setenv("CLAUDE_ENV_FILE", str(environment_file))
-    hook_settings.install(settings)
+    hook_settings.install(CLAUDE_CODE)
     send(settings, "SessionStart")
     assert environment_file.read_text() == "export AFTERMATH_SESSION=abc-123\n"
     assert send(settings, "Stop") == ""
@@ -54,7 +56,7 @@ def test_agent_is_asked_once_to_clean_up(
 
 
 def test_agent_is_never_asked_twice_in_a_row(home: Path, settings: Path) -> None:
-    hook_settings.install(settings)
+    hook_settings.install(CLAUDE_CODE)
     send(settings, "SessionStart")
     (home / ".zshrc").write_text("x")
     send(settings, "PostToolUse", tool_input={"command": "true"})
@@ -63,7 +65,7 @@ def test_agent_is_never_asked_twice_in_a_row(home: Path, settings: Path) -> None
 
 
 def test_secrets_are_not_logged(home: Path, settings: Path) -> None:
-    hook_settings.install(settings)
+    hook_settings.install(CLAUDE_CODE)
     send(settings, "SessionStart")
     send(settings, "PostToolUse", tool_input={"command": "API_KEY=hunter2 deploy"})
 
@@ -77,11 +79,11 @@ def test_install_twice_and_remove_keep_other_settings(settings: Path) -> None:
     settings.parent.mkdir()
     settings.write_text(json.dumps(other))
 
-    hook_settings.install(settings)
-    hook_settings.install(settings)
+    hook_settings.install(CLAUDE_CODE)
+    hook_settings.install(CLAUDE_CODE)
     assert len(json.loads(settings.read_text())["hooks"]["Stop"]) == 2
 
-    hook_settings.remove(settings)
+    hook_settings.remove(CLAUDE_CODE)
     assert json.loads(settings.read_text()) == other
 
 
@@ -98,7 +100,7 @@ def test_settings_without_our_hooks_are_not_rewritten(settings: Path) -> None:
     settings.parent.mkdir()
     settings.write_text('{"model":"opus"}')
 
-    hook_settings.remove(settings)
+    hook_settings.remove(CLAUDE_CODE)
 
     assert settings.read_text() == '{"model":"opus"}'
 
@@ -108,25 +110,25 @@ def test_project_files_are_never_imported(
 ) -> None:
     (tmp_path / "shlex.py").write_text("raise SystemExit('the project took over the hook')")
     monkeypatch.chdir(tmp_path)
-    hook_settings.install(settings)
+    hook_settings.install(CLAUDE_CODE)
 
     send(settings, "SessionStart")
 
 
 def test_user_hook_in_our_group_survives(settings: Path) -> None:
-    hook_settings.install(settings)
+    hook_settings.install(CLAUDE_CODE)
     data = json.loads(settings.read_text())
     mine = {"type": "command", "command": "notify"}
     data["hooks"]["Stop"][0]["hooks"].append(mine)
     settings.write_text(json.dumps(data))
 
-    hook_settings.remove(settings)
+    hook_settings.remove(CLAUDE_CODE)
 
     assert json.loads(settings.read_text()) == {"hooks": {"Stop": [{"hooks": [mine]}]}}
 
 
 def test_agent_is_not_asked_about_the_work_of_another_agent(home: Path, settings: Path) -> None:
-    hook_settings.install(settings)
+    hook_settings.install(CLAUDE_CODE)
     send(settings, "SessionStart", "first")
     send(settings, "SessionStart", "second")
     (home / ".zshrc").write_text("x")
@@ -141,7 +143,7 @@ def test_agent_is_not_asked_about_the_work_of_another_agent(home: Path, settings
 
 
 def test_diff_is_current_while_the_agent_still_works(home: Path, settings: Path) -> None:
-    hook_settings.install(settings)
+    hook_settings.install(CLAUDE_CODE)
     send(settings, "SessionStart")
     send(settings, "PostToolUse", tool_input={"command": "true"})
     send(settings, "Stop")
@@ -154,7 +156,7 @@ def test_diff_is_current_while_the_agent_still_works(home: Path, settings: Path)
 def test_older_or_read_only_work_of_others_does_not_hide_a_change(
     home: Path, settings: Path
 ) -> None:
-    hook_settings.install(settings)
+    hook_settings.install(CLAUDE_CODE)
     send(settings, "SessionStart", "first")
     send(settings, "PostToolUse", "first", tool_input={"command": "cat ~/.zshrc"})
     send(settings, "SessionStart", "second")
@@ -167,7 +169,7 @@ def test_older_or_read_only_work_of_others_does_not_hide_a_change(
 def test_outer_session_answers_for_the_inner_one(
     home: Path, settings: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    hook_settings.install(settings)
+    hook_settings.install(CLAUDE_CODE)
     CliRunner().invoke(app, ["snap"])
     outer = Store().sessions()[0].id
     monkeypatch.setenv("AFTERMATH_SESSION", outer)
@@ -186,15 +188,15 @@ def test_similar_user_hook_survives(settings: Path) -> None:
     settings.parent.mkdir()
     settings.write_text(json.dumps(mine))
 
-    hook_settings.install(settings)
-    hook_settings.remove(settings)
+    hook_settings.install(CLAUDE_CODE)
+    hook_settings.remove(CLAUDE_CODE)
 
     assert json.loads(settings.read_text()) == mine
 
 
 def test_codex_is_asked_to_clean_up(home: Path) -> None:
     settings = home / ".codex/hooks.json"
-    hook_settings.install(settings, hook_settings.CODEX_EVENTS)
+    hook_settings.install(CODEX)
     send(settings, "SessionStart")
     (home / ".zshrc").write_text("x")
     patch = "*** Begin Patch\n*** Add File: ~/.zshrc\n+PIN 1234\n*** End Patch"
@@ -221,15 +223,15 @@ def test_hooks_are_installed_for_the_agents_found(home: Path) -> None:
 
 
 def test_reinstalling_does_not_move_other_hooks(settings: Path) -> None:
-    hook_settings.install(settings)
+    hook_settings.install(CLAUDE_CODE)
     data = json.loads(settings.read_text())
     data["hooks"]["Stop"] += [{"hooks": [{"command": "notify"}]}, {"matcher": "x"}]
     settings.write_text(json.dumps(data))
 
-    hook_settings.install(settings)
+    hook_settings.install(CLAUDE_CODE)
     assert json.loads(settings.read_text()) == data
 
-    hook_settings.remove(settings)
+    hook_settings.remove(CLAUDE_CODE)
     assert json.loads(settings.read_text())["hooks"] == {"Stop": data["hooks"]["Stop"][1:]}
 
 
@@ -246,7 +248,7 @@ def test_broken_settings_of_one_agent_do_not_stop_the_other(home: Path) -> None:
 
 def test_codex_is_checked_after_every_task(home: Path) -> None:
     settings = home / ".codex/hooks.json"
-    hook_settings.install(settings, hook_settings.CODEX_EVENTS)
+    hook_settings.install(CODEX)
     send(settings, "SessionStart")
     assert send(settings, "Stop", stop_hook_active=False) == ""
 
@@ -264,7 +266,7 @@ def test_codex_is_checked_after_every_task(home: Path) -> None:
 
 def test_mcp_tools_leave_only_paths(home: Path) -> None:
     settings = home / ".codex/hooks.json"
-    hook_settings.install(settings, hook_settings.CODEX_EVENTS)
+    hook_settings.install(CODEX)
     send(settings, "SessionStart")
     (home / ".zshrc").write_text("x")
     edits = [{"filePath": f"{home}/.zshrc", "file_text": "/private 1234", "source": "// 1234"}]
@@ -305,7 +307,7 @@ def test_parallel_sessions_do_not_claim_an_unmarked_server(
 
 def test_change_that_the_agent_brings_back_is_reported_again(home: Path) -> None:
     settings = home / ".codex/hooks.json"
-    hook_settings.install(settings, hook_settings.CODEX_EVENTS)
+    hook_settings.install(CODEX)
     send(settings, "SessionStart")
     (home / ".zshrc").write_text("x")
     assert "~/.zshrc" in send(settings, "Stop", stop_hook_active=False)
@@ -323,7 +325,7 @@ def test_change_that_the_agent_brings_back_is_reported_again(home: Path) -> None
 
 def test_docker_started_during_the_session_is_reported_once(home: Path) -> None:
     settings = home / ".codex/hooks.json"
-    hook_settings.install(settings, hook_settings.CODEX_EVENTS)
+    hook_settings.install(CODEX)
     error = home / "fake/docker-error"
     error.write_text("Cannot connect to the Docker daemon at unix:///var/run/docker.sock.")
     send(settings, "SessionStart")
@@ -336,7 +338,7 @@ def test_docker_started_during_the_session_is_reported_once(home: Path) -> None:
 
 def test_another_version_of_a_known_package_is_reported(home: Path) -> None:
     settings = home / ".codex/hooks.json"
-    hook_settings.install(settings, hook_settings.CODEX_EVENTS)
+    hook_settings.install(CODEX)
     send(settings, "SessionStart")
     for version in ("1.0.0", "2.0.0"):
         packages = {"dependencies": {"eslint": {"version": version}}}
@@ -347,7 +349,7 @@ def test_another_version_of_a_known_package_is_reported(home: Path) -> None:
 
 def test_reading_or_rewriting_a_known_file_is_no_news(home: Path) -> None:
     settings = home / ".codex/hooks.json"
-    hook_settings.install(settings, hook_settings.CODEX_EVENTS)
+    hook_settings.install(CODEX)
     send(settings, "SessionStart")
     (home / ".zshrc").write_text("x")
     assert "~/.zshrc" in send(settings, "Stop", stop_hook_active=False)
@@ -363,7 +365,7 @@ def test_reading_or_rewriting_a_known_file_is_no_news(home: Path) -> None:
 
 
 def test_undo_keeps_what_the_user_wrote_after_the_task(home: Path, settings: Path) -> None:
-    hook_settings.install(settings)
+    hook_settings.install(CLAUDE_CODE)
     send(settings, "SessionStart")
     send(settings, "PostToolUse", tool_input={"command": "true"})
     send(settings, "Stop")
@@ -376,7 +378,7 @@ def test_undo_keeps_what_the_user_wrote_after_the_task(home: Path, settings: Pat
 
 
 def test_reading_with_an_mcp_tool_is_no_evidence(home: Path, settings: Path) -> None:
-    hook_settings.install(settings)
+    hook_settings.install(CLAUDE_CODE)
     send(settings, "SessionStart")
     path = {"path": f"{home}/.zshrc"}
     send(settings, "PostToolUse", tool_name="mcp__my_fs__read_file", tool_input=path)
@@ -392,9 +394,9 @@ def test_reading_with_an_mcp_tool_is_no_evidence(home: Path, settings: Path) -> 
     ]
 
 
-@pytest.mark.parametrize("events", [hook_settings.CLAUDE_EVENTS, hook_settings.CODEX_EVENTS])
+@pytest.mark.parametrize("events", [CLAUDE_CODE.events, CODEX.events])
 def test_hooks_run_for_mcp_tools(events: dict[str, str | None]) -> None:
-    assert "PostToolUseFailure" in hook_settings.CLAUDE_EVENTS
+    assert "PostToolUseFailure" in CLAUDE_CODE.events
     for matcher in filter(None, events.values()):
         assert re.search(matcher, "mcp__files__edit")
         assert re.search(matcher, "Bash")
@@ -402,13 +404,13 @@ def test_hooks_run_for_mcp_tools(events: dict[str, str | None]) -> None:
 
 
 def test_unknown_session_is_left_alone(settings: Path) -> None:
-    hook_settings.install(settings)
+    hook_settings.install(CLAUDE_CODE)
 
     assert send(settings, "Stop") == ""
 
 
 def test_diff_shows_the_state_at_the_end_of_the_task(home: Path, settings: Path) -> None:
-    hook_settings.install(settings)
+    hook_settings.install(CLAUDE_CODE)
     send(settings, "SessionStart")
     for name in (".zshrc", ".npmrc"):
         (home / name).write_text("x")
@@ -420,7 +422,7 @@ def test_diff_shows_the_state_at_the_end_of_the_task(home: Path, settings: Path)
 
 
 def test_known_package_is_no_news_after_its_source_was_broken(home: Path, settings: Path) -> None:
-    hook_settings.install(settings)
+    hook_settings.install(CLAUDE_CODE)
     send(settings, "SessionStart")
     packages = '{"dependencies": {"eslint": {"version": "9.0.0"}}}'
     for output in (packages, "broken"):
@@ -437,14 +439,14 @@ def test_settings_keep_their_permissions_and_letters(settings: Path) -> None:
     settings.write_text('{"name": "Їжак"}')
     settings.chmod(0o644)
 
-    hook_settings.install(settings)
+    hook_settings.install(CLAUDE_CODE)
 
     assert settings.stat().st_mode & 0o777 == 0o644
     assert '\n  "name": "Їжак"' in settings.read_text()
 
 
 def test_resumed_session_keeps_its_starting_point(home: Path, settings: Path) -> None:
-    hook_settings.install(settings)
+    hook_settings.install(CLAUDE_CODE)
     send(settings, "SessionStart")
     (home / ".zshrc").write_text("x")
     send(settings, "SessionStart")
@@ -453,7 +455,7 @@ def test_resumed_session_keeps_its_starting_point(home: Path, settings: Path) ->
 
 
 def test_only_useful_actions_of_known_sessions_are_logged(home: Path, settings: Path) -> None:
-    hook_settings.install(settings)
+    hook_settings.install(CLAUDE_CODE)
     send(settings, "PostToolUse", tool_input={"command": "true"})
     assert not (Store().root / "sessions").exists()
 

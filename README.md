@@ -24,7 +24,7 @@ npm
   +  eslint 9.1.0
 ```
 
-Claude Code and Codex can check themselves after every task and clean up or explain what they left.
+[Supported agents](#quick-start) can check themselves after every task and clean up or explain what they left.
 You can restore files with `aftermath undo`; for most other leftovers it prints the command to run.
 
 ## Quick start
@@ -36,8 +36,12 @@ uv tool install git+https://github.com/ostapondo/agent-aftermath
 aftermath install-hooks
 ```
 
-New Claude Code and Codex sessions now check themselves after every task.
-In Codex, approve the hooks first: type `/hooks`.
+New sessions of these agents now check themselves after every task:
+
+| Agent | Tested in real use | Good to know |
+|---|---|---|
+| Claude Code | yes | |
+| Codex | yes | Approve the hooks first: type `/hooks` |
 
 **Another agent, or no hooks?** Run it through `aftermath`:
 

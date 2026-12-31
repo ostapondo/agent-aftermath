@@ -3,10 +3,11 @@
 import hashlib
 import os
 import stat
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 
-from aftermath.models import CollectorError, Item
+from aftermath.agents import AGENTS
+from aftermath.models import CollectorError, Item, Snapshot
 from aftermath.secrets import is_secret_file
 from aftermath.storage import Store
 
@@ -23,32 +24,38 @@ WATCHED = (
     "~/.pypirc",
     "~/.ssh/config",
     "~/.ssh/authorized_keys",
-    "~/.claude/settings.json",
-    "~/.claude/CLAUDE.md",
     "~/.cursor/mcp.json",
     "~/.config",
     "~/.local/bin",
 )
-_CODEX_FILES = ("config.toml", "hooks.json", "AGENTS.md")
+# What version 0.0.1 watched.
+_FIRST_CODEX_FILES = ("config.toml", "hooks.json", "AGENTS.md")
 _IGNORED_FOLDERS = {".git", "node_modules", "__pycache__", "cache", "Cache", "logs"}
 _MAX_BACKUP_BYTES = 1_000_000
 _MAX_FILES = 20_000
 
 
-def codex_folder() -> Path:
-    default = Path.home() / ".codex"
-    # Without links in the path, undo can tell that it still leads to the same place.
-    custom = Path(os.environ.get("CODEX_HOME") or default).resolve()
-    return default if custom == default.resolve() else custom
+def watched() -> list[str]:
+    of_agents = [
+        f"{folder}/{name}"
+        for agent in AGENTS.values()
+        # The default folder may still be in use, for example in another terminal.
+        for folder in dict.fromkeys([agent.default_folder(), agent.current_folder()])
+        for name in agent.watched
+    ]
+    return [*WATCHED, *of_agents]
 
 
-def watched(codex_folder: str | None) -> tuple[str, ...]:
-    default = str(Path.home() / ".codex")
-    folders = dict.fromkeys([default, codex_folder or default])
-    return (*WATCHED, *(f"{folder}/{name}" for folder in folders for name in _CODEX_FILES))
+def watched_since(before: Snapshot) -> list[str]:
+    """Return what the first snapshot of a session has watched, so that both can be compared."""
+    if before.watched is not None:
+        return before.watched
+    codex_folders = dict.fromkeys(["~/.codex", before.codex_folder or "~/.codex"])
+    of_codex = [f"{folder}/{name}" for folder in codex_folders for name in _FIRST_CODEX_FILES]
+    return [*WATCHED, "~/.claude/settings.json", "~/.claude/CLAUDE.md", *of_codex]
 
 
-def collect(store: Store, watched: tuple[str, ...] = WATCHED) -> dict[str, Item]:
+def collect(store: Store, watched: Iterable[str] = WATCHED) -> dict[str, Item]:
     items: dict[str, Item] = {}
     for name in watched:
         for path in _files_in(Path(name).expanduser(), items):

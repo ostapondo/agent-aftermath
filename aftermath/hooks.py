@@ -1,4 +1,4 @@
-"""Make an agent check itself: Claude Code or Codex runs this module at key moments of a session.
+"""Make an agent check itself: the agent runs this module at key moments of a session.
 
 It starts after every command of the agent, so slow imports are avoided here.
 """
@@ -12,23 +12,12 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+from aftermath.agents import AGENTS
+from aftermath.agents.agent import Event
+from aftermath.agents.claude_code import CLAUDE_CODE
 from aftermath.models import Change
 from aftermath.secrets import redact
 from aftermath.storage import SESSION_VARIABLE, Session, Store, nested_session
-
-# The events we need, each with the tools it is limited to.
-CLAUDE_EVENTS = {
-    "SessionStart": None,
-    "PostToolUse": "^(Bash|Edit|Write|mcp__.*)$",
-    "PostToolUseFailure": "^(Bash|Edit|Write|mcp__.*)$",
-    "Stop": None,
-}
-CODEX_EVENTS = {
-    "SessionStart": None,
-    # Codex does not run PostToolUse for commands that fail or keep running, such as a server.
-    "PreToolUse": "^(Bash|apply_patch|mcp__.*)$",
-    "Stop": None,
-}
 
 # Reading a file is no evidence of changing it.
 _READING_TOOL = re.compile(r"mcp__.*__(?:read|get|list|search(?!.*[Rr]eplace))")
@@ -51,13 +40,13 @@ def on_session_start(session: Session, store: Store) -> None:
         session.save_snapshot("before", take_snapshot(store, session.id))
 
 
-def on_tool_use(session: Session, event: dict[str, Any]) -> None:
-    if _READING_TOOL.match(event.get("tool_name", "")):
+def on_tool_use(session: Session, event: Event) -> None:
+    if _READING_TOOL.match(event.tool):
         return
     # A patch is mostly file content, which must not be stored, so only its paths are kept.
     action = " ".join(
         redact(_PATCH.sub(lambda patch: " ".join(_PATCHED_FILE.findall(patch[0])), text))
-        for text in _commands_and_paths(event.get("tool_input"))
+        for text in _commands_and_paths(event.tool_input)
     )
     if action and session.folder.exists():
         session.log_action(action)
@@ -144,20 +133,21 @@ def on_stop(session: Session, store: Store, *, already_asked: bool) -> str | Non
 
 
 def main() -> None:
-    event = json.load(sys.stdin)
+    agent = AGENTS[sys.argv[1]] if len(sys.argv) > 1 else CLAUDE_CODE
+    event = agent.read_event(json.load(sys.stdin))
+    if event is None:
+        return
     store = Store()
-    session = store.session(event["session_id"])
-    match event["hook_event_name"]:
-        case "SessionStart":
+    session = store.session(event.session_id)
+    match event.moment:
+        case "start":
             on_session_start(session, store)
-        case "PreToolUse" | "PostToolUse" | "PostToolUseFailure":
+        case "tool":
             on_tool_use(session, event)
-        case "Stop":
-            instructions = on_stop(
-                session, store, already_asked=event.get("stop_hook_active", False)
-            )
+        case "stop":
+            instructions = on_stop(session, store, already_asked=event.already_asked)
             if instructions:
-                print(json.dumps({"decision": "block", "reason": instructions}))
+                agent.ask(instructions)
 
 
 if __name__ == "__main__":
