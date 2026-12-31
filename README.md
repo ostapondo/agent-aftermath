@@ -13,8 +13,8 @@ npm
 ```
 
 It watches shell and tool settings, LaunchAgents, systemd user units and cron, packages from Homebrew,
-npm, uv and pipx, Docker containers and volumes, git worktrees of the project, and processes that the
-agent started or that listen on a port.
+npm, uv, pipx and Cargo, Docker containers and volumes, git worktrees of the project, and processes that
+the agent started or that listen on a port.
 
 ## Install
 
@@ -56,6 +56,7 @@ Exit code 1 means you left something behind: clean it up or explain why it stays
 - It reports changes; it does not prevent them.
 - Codex does not mark what it starts. To find also processes without a port, start it with
   `aftermath run -- codex --no-daemon`.
+- macOS hides who started its own programs, such as `sleep`, so they are found only if they listen on a port.
 - Everything stays on your computer, in `~/.local/state/aftermath`.
 
 ## Contributing
