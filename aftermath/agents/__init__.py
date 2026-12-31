@@ -7,6 +7,7 @@ from aftermath.agents.claude_code import CLAUDE_CODE
 from aftermath.agents.codex import CODEX
 from aftermath.agents.copilot_cli import COPILOT_CLI
 from aftermath.agents.cursor import CURSOR
+from aftermath.agents.devin_cli import DEVIN_CLI
 from aftermath.agents.factory_droid import FACTORY_DROID
 from aftermath.agents.gemini_cli import GEMINI_CLI
 from aftermath.agents.goose import GOOSE
@@ -33,5 +34,6 @@ AGENTS: dict[str, Agent] = {
         COPILOT_CLI,
         CURSOR,
         GROK_BUILD,
+        DEVIN_CLI,
     )
 }

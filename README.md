@@ -54,6 +54,7 @@ New sessions of these agents now check themselves after every task:
 | GitHub Copilot CLI | not yet | Also checks sessions with the Copilot harness in VS Code |
 | Cursor (Grok Build) | not yet | Uses the hooks of Claude Code if you have it. Keep "Include Third-Party Plugins, Skills, and Other Configs" on in its settings |
 | Grok Build in the terminal | not yet | Uses the hooks of Claude Code if you have it. Do not turn them off under `[compat.claude]` in its settings |
+| Devin CLI | not yet | Uses the hooks of Claude Code if you have it. Do not set `read_config_from.claude` to `false`. Without Claude Code, `~/.config/devin/config.json` must not have comments |
 
 After an upgrade, run `aftermath install-hooks` again.
 
