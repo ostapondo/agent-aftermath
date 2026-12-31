@@ -9,7 +9,6 @@ from pathlib import Path
 
 import pytest
 
-from aftermath.collectors import python_packages
 from aftermath.storage import Store
 
 # A test that undoes its patches must not get back to the real home folder.
@@ -64,8 +63,6 @@ def home(tmp_path: Path, tools: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("USERPROFILE", str(home))  # The home folder on Windows.
     monkeypatch.chdir(home)  # Otherwise the worktrees of this repository would be listed.
     monkeypatch.setattr("aftermath.shell._USUAL_FOLDERS", ())
-    in_home = tuple(folder for folder in python_packages._FOLDERS if folder.startswith("~"))
-    monkeypatch.setattr(python_packages, "_FOLDERS", in_home)
     monkeypatch.setenv("PATH", f"{tools}:/usr/bin:/bin")
     monkeypatch.delenv("AFTERMATH_STORE", raising=False)
     monkeypatch.delenv("AFTERMATH_SESSION", raising=False)
