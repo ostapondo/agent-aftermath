@@ -1,6 +1,7 @@
+from functools import partial
 from typing import Any
 
-from aftermath.agents import agent, cursor
+from aftermath.agents import agent, cursor, json_hooks
 from aftermath.agents.agent import Agent, Event
 
 # Cursor runs these hooks too, and some of its tools have other names.
@@ -26,6 +27,8 @@ CLAUDE_CODE = Agent(
         "PostToolUseFailure": _TOOLS,
         "Stop": None,
     },
+    # The default of Claude Code, written down for other agents that use these hooks.
+    add_hooks=partial(json_hooks.add, timeout=600),
     read_event=_read_event,
     id_in_command=False,
 )
