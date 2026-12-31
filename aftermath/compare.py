@@ -29,6 +29,8 @@ def compare(before: Snapshot, after: Snapshot, actions: Sequence[Action] = ()) -
                 continue
             if _is_elsewhere(old, new):
                 continue
+            if old is None and _was_installed_before(new, before.created_at):
+                continue
             if source == "processes" and not _started_after(new, before.created_at):
                 continue
             found = _last_mention(source, name, actions)
@@ -79,6 +81,18 @@ def _is_elsewhere(old: Item | None, new: Item | None) -> bool:
     if old is None or "path" not in old or (new and new.get("path") == old["path"]):
         return False
     return Path(old["path"]).exists()
+
+
+def _was_installed_before(package: Item | None, moment: float) -> bool:
+    """Tell whether a package only seems new, because npm looked into another folder before."""
+    if package is None or "path" not in package:
+        return False
+    try:
+        # Unlike st_mtime, no program can set this time to an older one. Of a linked package, the
+        # link counts and not the project that it leads to.
+        return Path(package["path"]).lstat().st_ctime < moment
+    except OSError:
+        return False
 
 
 def _started_after(process: Item | None, moment: float) -> bool:
