@@ -8,7 +8,7 @@ from typing import Any, Literal
 #                     (only link if the target is missing; link and unreadable if reading failed)
 #   crontab           sha256
 #   processes         pid, command, ports, started_at, from_agent
-#   packages          version
+#   packages          version, path (only npm)
 #   pip               version, python
 #   downloads         nothing
 #   docker            id, image, state, ports

@@ -27,6 +27,8 @@ def compare(before: Snapshot, after: Snapshot, actions: Sequence[Action] = ()) -
             kind = _kind(old, new)
             if kind is None:
                 continue
+            if _is_elsewhere(old, new):
+                continue
             if source == "processes" and not _started_after(new, before.created_at):
                 continue
             found = _last_mention(source, name, actions)
@@ -58,8 +60,9 @@ def is_same(old: Item | None, new: Item | None) -> bool:
         return old is new
     # Another version of aftermath may have another opinion on what looks secret.
     opinions = {"secret", "backup"}
-    return {k: v for k, v in old.items() if k not in opinions} == {
-        k: v for k, v in new.items() if k not in opinions
+    ignored = {*opinions, "path"}  # Version 0.0.1 did not save the path.
+    return {k: v for k, v in old.items() if k not in ignored} == {
+        k: v for k, v in new.items() if k not in ignored
     }
 
 
@@ -69,6 +72,13 @@ def _kind(old: Item | None, new: Item | None) -> Kind | None:
     if old is None:
         return "added"
     return "removed" if new is None else "changed"
+
+
+def _is_elsewhere(old: Item | None, new: Item | None) -> bool:
+    """Tell whether npm only looks into another folder now, for example of another Node version."""
+    if old is None or "path" not in old or (new and new.get("path") == old["path"]):
+        return False
+    return Path(old["path"]).exists()
 
 
 def _started_after(process: Item | None, moment: float) -> bool:

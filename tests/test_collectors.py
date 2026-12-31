@@ -1,4 +1,5 @@
 import hashlib
+import json
 import os
 import signal
 import subprocess
@@ -150,6 +151,17 @@ def test_broken_source_is_reported_not_treated_as_empty(home: Path, store: Store
 def test_npm_error_is_not_an_empty_list(home: Path, store: Store, output: str) -> None:
     (home / "fake/npm").write_text(output)
 
+    assert "npm" in take_snapshot(store, "test").unavailable
+
+
+def test_folder_that_npm_has_not_created_yet_is_empty(home: Path, store: Store) -> None:
+    error = f"ENOENT: no such file or directory, lstat '{home}/%s'"
+    npm = home / "fake/npm"
+
+    npm.write_text(json.dumps({"error": {"code": "ENOENT", "summary": error % "none"}}))
+    assert take_snapshot(store, "test").sources["npm"] == {}
+
+    npm.write_text(json.dumps({"error": {"code": "ENOENT", "summary": error % "fake"}}))
     assert "npm" in take_snapshot(store, "test").unavailable
 
 
