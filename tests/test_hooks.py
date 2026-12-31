@@ -199,7 +199,8 @@ def test_codex_is_asked_to_clean_up(home: Path) -> None:
     hook_settings.install(CODEX)
     send(settings, "SessionStart")
     (home / ".zshrc").write_text("x")
-    patch = "*** Begin Patch\n*** Add File: ~/.zshrc\n+PIN 1234\n*** End Patch"
+    lines = ("*** Add File: ~/.zshrc", "+*** End Patch", "+PIN 1234", "*** End Patch")
+    patch = "\n".join(("*** Begin Patch", *lines))
     send(settings, "PreToolUse", tool_input={"command": f"apply_patch <<'EOF'\n{patch}\nEOF"})
     send(settings, "PreToolUse", tool_name="apply_patch", tool_input={"command": patch})
 
@@ -207,7 +208,7 @@ def test_codex_is_asked_to_clean_up(home: Path) -> None:
 
     assert answer["decision"] == "block"
     assert "~/.zshrc (mentioned in: ~/.zshrc)" in answer["reason"]
-    assert all("1234" not in log.read_text() for log in home.rglob("actions.jsonl"))
+    assert all("PIN" not in log.read_text() for log in home.rglob("actions.jsonl"))
 
 
 def test_hooks_are_installed_for_the_agents_found(home: Path) -> None:

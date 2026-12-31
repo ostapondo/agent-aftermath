@@ -155,7 +155,9 @@ def test_npm_error_is_not_an_empty_list(home: Path, store: Store, output: str) -
 def wait_for_port(process: subprocess.Popen[bytes]) -> None:
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
-        if psutil.Process(process.pid).net_connections("tcp"):
+        # For a moment, the port is taken but nobody listens on it yet.
+        connections = psutil.Process(process.pid).net_connections("tcp")
+        if any(connection.status == psutil.CONN_LISTEN for connection in connections):
             return
         time.sleep(0.05)
     raise TimeoutError("the test server did not start")
