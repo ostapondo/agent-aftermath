@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from aftermath import shell
+from aftermath.models import CollectorError
 
 # Prints which version was used, or fails like Corepack if that version is not downloaded.
 FAKE_COREPACK = """#!/bin/sh
@@ -34,3 +35,25 @@ def test_corepack_uses_only_downloaded_versions(
 
     assert result.stdout.strip() == used
     assert (result.returncode == 0) == bool(used)
+
+
+def test_programs_are_kept_quiet_and_find_their_own_tools(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(shell, "_USUAL_FOLDERS", (str(home / "usual"),))
+    names = ("HOMEBREW_NO_AUTO_UPDATE", "NO_UPDATE_NOTIFIER", "COREPACK_ENABLE_NETWORK", "LC_ALL")
+    script = "\n".join(f'echo "${name}"' for name in (*names, "PATH"))
+
+    values = shell.run("sh", "-c", script).stdout.splitlines()
+
+    assert values[:4] == ["1", "1", "0", "C"]
+    assert values[4].endswith(f":{home}/usual")
+
+
+def test_error_names_the_program(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (home / "broken").write_text("\0not a program")
+    (home / "broken").chmod(0o755)
+    monkeypatch.setenv("PATH", str(home))
+
+    with pytest.raises(CollectorError, match=r"^broken failed: "):
+        shell.run("broken")
