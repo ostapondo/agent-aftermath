@@ -137,17 +137,25 @@ def list_sessions() -> None:
 
 @app.command()
 def install_hooks() -> None:
-    """Make Claude Code check itself automatically after every task."""
+    """Make Claude Code and Codex check themselves automatically after every task."""
     if "uv/archive" in sys.executable or "/.cache/uv/" in sys.executable:
         raise typer.BadParameter("run `uv tool install agent-aftermath` first; uvx is temporary")
-    _edit_settings(hook_settings.install)
-    console.print("Hooks installed. They work in new Claude Code sessions.")
+    files = hook_settings.settings_files()
+    found = {agent: file for agent, file in files.items() if file.parent.is_dir()}
+    if not found:
+        raise typer.BadParameter("found neither Claude Code nor Codex on this computer")
+    for agent, settings_file in found.items():
+        _edit_settings(hook_settings.install, settings_file)
+        console.print(f"Hooks installed for {agent}. They work in new sessions.")
+    if "Codex" in found:
+        console.print("Codex runs them only after you approve them: type /hooks in Codex.")
 
 
 @app.command()
 def remove_hooks() -> None:
-    """Stop the automatic checks in Claude Code."""
-    _edit_settings(hook_settings.remove)
+    """Stop the automatic checks in Claude Code and Codex."""
+    for settings_file in hook_settings.settings_files().values():
+        _edit_settings(hook_settings.remove, settings_file)
     console.print("Hooks removed.")
 
 
@@ -155,8 +163,7 @@ def main() -> None:
     app()
 
 
-def _edit_settings(edit: Callable[[Path], None]) -> None:
-    settings_file = Path.home() / ".claude/settings.json"
+def _edit_settings(edit: Callable[[Path], None], settings_file: Path) -> None:
     try:
         edit(settings_file)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:

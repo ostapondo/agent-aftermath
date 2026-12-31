@@ -176,3 +176,30 @@ def test_similar_user_hook_survives(settings: Path) -> None:
     hook_settings.remove(settings)
 
     assert json.loads(settings.read_text()) == mine
+
+
+def test_codex_is_asked_to_clean_up(home: Path) -> None:
+    settings = home / ".codex/hooks.json"
+    hook_settings.install(settings)
+    send(settings, "SessionStart")
+    (home / ".zshrc").write_text("x")
+    patch = "*** Begin Patch\n*** Add File: ~/.zshrc\n+PIN 1234\n*** End Patch"
+    send(settings, "PreToolUse", tool_name="apply_patch", tool_input={"command": patch})
+
+    answer = json.loads(send(settings, "Stop", stop_hook_active=False))
+
+    assert answer["decision"] == "block"
+    assert "~/.zshrc (mentioned in: ~/.zshrc)" in answer["reason"]
+    assert all("1234" not in log.read_text() for log in home.rglob("actions.jsonl"))
+
+
+def test_hooks_are_installed_for_the_agents_found(home: Path) -> None:
+    runner = CliRunner()
+    assert runner.invoke(app, ["install-hooks"]).exit_code == 2
+
+    (home / ".codex").mkdir()
+    assert "/hooks" in runner.invoke(app, ["install-hooks"]).output
+    assert not (home / ".claude").exists()
+
+    assert runner.invoke(app, ["remove-hooks"]).exit_code == 0
+    assert json.loads((home / ".codex/hooks.json").read_text()) == {}

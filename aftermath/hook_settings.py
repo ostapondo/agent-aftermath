@@ -1,24 +1,35 @@
-"""Add our hooks to the Claude Code settings, and remove them again."""
+"""Add our hooks to the settings of Claude Code and Codex, and remove them again."""
 
 import json
+import os
 import shlex
 import sys
 from pathlib import Path
 from typing import Any
 
-from aftermath.hooks import EVENTS
+from aftermath.hooks import CLAUDE_EVENTS, CODEX_EVENTS
 from aftermath.storage import write_atomic
 
 _MODULE = "aftermath.hooks"
 
 
+def settings_files() -> dict[str, Path]:
+    """Return where each supported agent reads its hooks from."""
+    codex_folder = os.environ.get("CODEX_HOME") or Path.home() / ".codex"
+    return {
+        "Claude Code": Path.home() / ".claude/settings.json",
+        "Codex": Path(codex_folder) / "hooks.json",
+    }
+
+
 def install(settings_file: Path) -> None:
     settings = _without_our_hooks(_read(settings_file))
-    # The full path to Python makes the hooks work whatever PATH Claude Code has.
+    # The full path to Python makes the hooks work whatever PATH the agent has.
     # -E and -P stop Python from importing files of the project that the agent works in.
     command = f"{shlex.quote(sys.executable)} -EP -m {_MODULE}"
     hooks = settings.setdefault("hooks", {})
-    for event, tools in EVENTS.items():
+    events = CODEX_EVENTS if settings_file.name == "hooks.json" else CLAUDE_EVENTS
+    for event, tools in events.items():
         group: dict[str, Any] = {"hooks": [{"type": "command", "command": command}]}
         if tools:
             group["matcher"] = tools
