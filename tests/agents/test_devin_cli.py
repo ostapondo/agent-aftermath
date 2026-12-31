@@ -51,14 +51,14 @@ def test_devin_is_asked_to_clean_up(home: Path, agent: Agent) -> None:
     response = {"success": False, "output": "", "error": "exit code 1"}
     tool = {"tool_name": "exec", "tool_input": command, "tool_response": response}
     assert send(agent, "PostToolUse", **tool) == ""
-    written = {"file_path": f"{home}/.npmrc", "content": "PIN 1234"}
+    written = {"file_path": f"{home}/.npmrc", "content": "PIN wxyz"}
     assert send(agent, "PostToolUse", tool_name="write", tool_input=written) == ""
 
     answer = json.loads(send(agent, "Stop", stop_hook_active=False))
 
     assert answer["decision"] == "block"
     assert "~/.zshrc (mentioned in: echo, false)" in answer["reason"]
-    assert "1234" not in str(Store().session(SESSION).actions())
+    assert "wxyz" not in str(Store().session(SESSION).actions())
 
 
 @both_hooks

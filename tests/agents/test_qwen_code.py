@@ -28,13 +28,13 @@ from aftermath.storage import Store
         (
             "PostToolUse",
             "write_file",
-            {"file_path": "~/.zshrc", "content": "PIN 1234"},
+            {"file_path": "~/.zshrc", "content": "PIN wxyz"},
             "write_file",
         ),
         (
             "PostToolUse",
             "edit",
-            {"file_path": "~/.zshrc", "old_string": "", "new_string": "PIN 1234"},
+            {"file_path": "~/.zshrc", "old_string": "", "new_string": "PIN wxyz"},
             "edit",
         ),
     ],
@@ -52,7 +52,7 @@ def test_qwen_code_is_asked_to_clean_up(
 
     assert answer["decision"] == "block"
     assert f"~/.zshrc (mentioned in: {evidence})" in answer["reason"]
-    assert "1234" not in str(Store().session("abc-123").actions())
+    assert "wxyz" not in str(Store().session("abc-123").actions())
     assert send(settings, "Stop", stop_hook_active=True) == ""
 
 

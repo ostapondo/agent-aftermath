@@ -32,21 +32,21 @@ def settings(home: Path) -> Path:
         (
             {
                 "tool_name": "write_file",
-                "tool_input": {"file_path": "~/.zshrc", "content": "PIN 1234"},
+                "tool_input": {"file_path": "~/.zshrc", "content": "PIN wxyz"},
             },
             "write_file",
         ),
         (
             {
                 "tool_name": "replace",
-                "tool_input": {"file_path": "~/.zshrc", "instruction": "x", "new_string": "1234"},
+                "tool_input": {"file_path": "~/.zshrc", "instruction": "x", "new_string": "wxyz"},
             },
             "replace",
         ),
         (
             {
                 "tool_name": "mcp_files_move",
-                "tool_input": {"destination": "~/.zshrc", "note": "1234"},
+                "tool_input": {"destination": "~/.zshrc", "note": "wxyz"},
                 "mcp_context": {"server_name": "files", "tool_name": "move"},
             },
             "mcp__files__move",
@@ -58,13 +58,13 @@ def test_gemini_is_asked_to_clean_up(
 ) -> None:
     assert send(settings, "SessionStart", source="startup") == ""
     (home / ".zshrc").write_text("x")
-    assert send(settings, "AfterTool", tool_response={"llmContent": "1234"}, **details) == ""
+    assert send(settings, "AfterTool", tool_response={"llmContent": "wxyz"}, **details) == ""
 
     answer = json.loads(send(settings, "AfterAgent", prompt="x", stop_hook_active=False))
 
     assert answer["decision"] == "block"
     assert f"~/.zshrc (mentioned in: {evidence})" in answer["reason"]
-    assert "1234" not in str(Store().session("abc-123").actions())
+    assert "wxyz" not in str(Store().session("abc-123").actions())
     assert send(settings, "AfterAgent", prompt="x", stop_hook_active=True) == ""
 
 
