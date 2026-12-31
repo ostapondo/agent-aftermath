@@ -28,6 +28,7 @@ def remove(agent: Agent) -> None:
         _write(path, new)
     else:
         _move_to_trash(path)
+        _remove_own_folders(agent)
 
 
 def _command(agent: Agent) -> str:
@@ -51,3 +52,14 @@ def _move_to_trash(path: Path) -> None:
     trash = Store().root / "trash" / str(time.time_ns()) / path.name
     trash.parent.mkdir(parents=True, mode=0o700)
     shutil.move(path, trash)
+
+
+def _remove_own_folders(agent: Agent) -> None:
+    """Remove the empty folders that are named after us, such as that of a plugin."""
+    for folder in Path(agent.hooks_file).parents:
+        if "aftermath" not in folder.parts:
+            return
+        try:
+            (agent.current_folder() / folder).rmdir()
+        except OSError:
+            return  # It is a link, or something else is in it.

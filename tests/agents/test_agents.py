@@ -131,6 +131,23 @@ def test_folder_proves_nothing_when_a_program_is_needed(home: Path) -> None:
     assert not replace(CLAUDE_CODE, program="no-such-program").is_installed()
 
 
+@pytest.mark.parametrize("other", [None, "plugins/aftermath/mine", "plugins/aftermath/hooks/mine"])
+def test_only_our_own_empty_folders_are_removed(other: str | None) -> None:
+    agent = replace(
+        CLAUDE_CODE, hooks_file="plugins/aftermath/hooks/hooks.json", remove_hooks=lambda text: ""
+    )
+    hook_settings.install(agent)
+    if other:
+        (agent.current_folder() / other).touch()
+
+    hook_settings.remove(agent)
+
+    assert not agent.hooks_path().exists()
+    assert (agent.current_folder() / "plugins").is_dir()
+    assert (agent.current_folder() / "plugins/aftermath").exists() == bool(other)
+    assert not other or (agent.current_folder() / other).exists()
+
+
 def test_line_endings_stay_the_same() -> None:
     agent = replace(CLAUDE_CODE, add_hooks=lambda text, events, command: text + command)
     agent.hooks_path().parent.mkdir()
@@ -221,3 +238,19 @@ def test_hooks_with_an_id_are_removed() -> None:
     hook_settings.remove(agent)
 
     assert agent.hooks_path().read_text() == "{}\n"
+
+
+def test_agent_with_a_shared_folder_is_found_by_its_own_folder(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent = replace(CLAUDE_CODE, own_folder="~/.config/x-agent")
+    agent.current_folder().mkdir()
+    assert not agent.is_installed()
+
+    (home / ".config/x-agent").mkdir(parents=True)
+    assert agent.is_installed()
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / "moved"))
+    assert not agent.is_installed()
+    (home / "moved/x-agent").mkdir(parents=True)
+    assert agent.is_installed()

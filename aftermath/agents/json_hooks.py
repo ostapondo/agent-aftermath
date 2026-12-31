@@ -14,9 +14,11 @@ def is_ours(command: str) -> bool:
     return bool(_OUR_COMMAND.search(command))
 
 
-def add(text: str, events: dict[str, str | None], command: str) -> str:
+def add(
+    text: str, events: dict[str, str | None], command: str, *, timeout: int | None = None
+) -> str:
     settings = parse(text)
-    ours = {event: _group(tools, command) for event, tools in events.items()}
+    ours = {event: _group(tools, command, timeout) for event, tools in events.items()}
     installed = settings.get("hooks") or {}
     if all(group in installed.get(event, []) for event, group in ours.items()):
         return text  # Codex approves hooks by position, so nothing is moved without need.
@@ -31,6 +33,12 @@ def remove(text: str) -> str:
     settings = parse(text)
     cleaned = _without_ours(settings)
     return text if cleaned == settings else dump(cleaned)
+
+
+def remove_from_own_file(text: str) -> str:
+    """Like remove(), for a file that we made: it goes away unless the user has added something."""
+    cleaned = remove(text)
+    return cleaned if cleaned == text or parse(cleaned) else ""
 
 
 def parse(text: str) -> dict[str, Any]:
@@ -50,8 +58,9 @@ def dump(settings: dict[str, Any]) -> str:
     return json.dumps(settings, indent=2, ensure_ascii=False) + "\n"
 
 
-def _group(tools: str | None, command: str) -> dict[str, Any]:
-    group: dict[str, Any] = {"hooks": [{"type": "command", "command": command}]}
+def _group(tools: str | None, command: str, timeout: int | None) -> dict[str, Any]:
+    hook = {"type": "command", "command": command, **({"timeout": timeout} if timeout else {})}
+    group: dict[str, Any] = {"hooks": [hook]}
     return {**group, "matcher": tools} if tools else group
 
 
