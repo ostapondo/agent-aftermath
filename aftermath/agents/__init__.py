@@ -2,6 +2,7 @@
 
 from aftermath.agents.agent import Agent
 from aftermath.agents.amp import AMP
+from aftermath.agents.antigravity_cli import ANTIGRAVITY_CLI
 from aftermath.agents.claude_code import CLAUDE_CODE
 from aftermath.agents.codex import CODEX
 from aftermath.agents.factory_droid import FACTORY_DROID
@@ -19,5 +20,6 @@ AGENTS: dict[str, Agent] = {
         GEMINI_CLI,
         OPENCODE,
         AMP,
+        ANTIGRAVITY_CLI,
     )
 }
