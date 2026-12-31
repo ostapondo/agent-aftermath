@@ -13,8 +13,8 @@ npm
 ```
 
 It watches shell and tool settings, LaunchAgents, systemd user units and cron, packages from Homebrew,
-npm, uv, pipx and Cargo, Docker containers and volumes, git worktrees of the project, and processes that
-the agent started or that listen on a port.
+npm, pnpm, uv, pipx and Cargo, Docker containers and volumes, git worktrees of the project, and processes
+that the agent started or that listen on a port.
 
 ## Install
 
