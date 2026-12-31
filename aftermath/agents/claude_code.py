@@ -1,15 +1,17 @@
 from functools import partial
 from typing import Any
 
-from aftermath.agents import agent, cursor, json_hooks
+from aftermath.agents import agent, cursor, grok_build, json_hooks
 from aftermath.agents.agent import Agent, Event
 
-# Cursor runs these hooks too, and some of its tools have other names.
-_TOOLS = "^(Bash|Edit|Write|Shell|Delete|mcp__.*|MCP:.+)$"
+# Cursor and Grok Build run these hooks too, and some of their tools have other names.
+_TOOLS = "^(Bash|Edit|Write|Shell|Delete|.+__.+|MCP:.+)$"
 
 
 def _read_event(payload: dict[str, Any]) -> Event | None:
     """Recognize the agents that run these hooks too. Codex has the same command and format."""
+    if "hookEventName" in payload:
+        return grok_build.read_event(payload)
     if "cursor_version" in payload:
         return cursor.read_event(payload)
     return agent.read_event(payload)

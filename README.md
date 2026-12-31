@@ -53,6 +53,7 @@ New sessions of these agents now check themselves after every task:
 | Kiro CLI | not yet | Kiro IDE uses the same hooks; sessions with `--v2` have none |
 | GitHub Copilot CLI | not yet | Also checks sessions with the Copilot harness in VS Code |
 | Cursor (Grok Build) | not yet | Uses the hooks of Claude Code if you have it. Keep "Include Third-Party Plugins, Skills, and Other Configs" on in its settings |
+| Grok Build in the terminal | not yet | Uses the hooks of Claude Code if you have it. Do not turn them off under `[compat.claude]` in its settings |
 
 After an upgrade, run `aftermath install-hooks` again.
 
