@@ -28,14 +28,18 @@ def show(console: Console, changes: list[Change], unreadable: dict[str, str]) ->
 def for_agent(
     changes: list[Change], unreadable: dict[str, str], possibly_others: list[Change] | None = None
 ) -> str:
+    unclear = [change for change in changes if _is_unclear(change)]
     lines = []
-    if changes:
+    if len(changes) > len(unclear):
         lines.append("These things changed outside the project since the session started:")
-        lines += [_line(change) for change in changes]
+        lines += [_line(change) for change in changes if change not in unclear]
         lines += [
             "Clean up what you left behind by accident. For what the user asked for, tell the user",
             "that it stays and why. Do not touch anything that you did not create or change.",
         ]
+    if unclear:
+        lines.append("It is not known who started these. Stop only what you started yourself:")
+        lines += [_line(change) for change in unclear]
     if possibly_others:
         lines.append("Another agent probably changed these. Leave them alone if it was not you:")
         lines += [_line(change) for change in possibly_others]
@@ -61,7 +65,14 @@ def _line(change: Change) -> str:
     return f"- {change.source}: {change.kind} {_title(change)}{reason}"
 
 
+def _is_unclear(change: Change) -> bool:
+    """Tell whether this is a new process without the mark of an agent."""
+    return change.source == "processes" and not (change.after or {}).get("from_agent")
+
+
 def cause(change: Change) -> str:
+    if _is_unclear(change):
+        return "not known who started it"
     if change.after and change.after.get("from_agent"):
         return "started by the agent"
     return f"mentioned in: {_shorten(change.evidence)}" if change.evidence else ""

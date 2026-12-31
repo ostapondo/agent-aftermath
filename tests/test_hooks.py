@@ -1,13 +1,14 @@
 import json
 import shlex
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
 import pytest
 from typer.testing import CliRunner
 
-from aftermath import hook_settings
+from aftermath import hook_settings, hooks
 from aftermath.cli import app
 from aftermath.storage import Store
 
@@ -228,3 +229,60 @@ def test_broken_settings_of_one_agent_do_not_stop_the_other(home: Path) -> None:
 
     assert runner.invoke(app, ["remove-hooks"]).exit_code == 2
     assert json.loads((home / ".codex/hooks.json").read_text()) == {}
+
+
+def test_codex_is_checked_after_every_task(home: Path) -> None:
+    settings = home / ".codex/hooks.json"
+    hook_settings.install(settings, hook_settings.CODEX_EVENTS)
+    send(settings, "SessionStart")
+    assert send(settings, "Stop", stop_hook_active=False) == ""
+
+    # No tool hook runs here, as when a command of the last task is still working.
+    (home / ".zshrc").write_text("x")
+    assert "~/.zshrc" in send(settings, "Stop", stop_hook_active=False)
+    assert send(settings, "Stop", stop_hook_active=True) == ""
+    assert send(settings, "Stop", stop_hook_active=False) == ""
+
+    (home / ".npmrc").write_text("x")
+    answer = send(settings, "Stop", stop_hook_active=False)
+    assert "~/.npmrc" in answer
+    assert "~/.zshrc" not in answer
+
+
+def test_mcp_tools_leave_only_paths(home: Path) -> None:
+    settings = home / ".codex/hooks.json"
+    hook_settings.install(settings, hook_settings.CODEX_EVENTS)
+    send(settings, "SessionStart")
+    (home / ".zshrc").write_text("x")
+    edits = [{"filePath": f"{home}/.zshrc", "file_text": "/private 1234", "source": "a = 1234"}]
+    send(settings, "PreToolUse", tool_name="mcp__files__edit", tool_input={"edits": edits})
+    send(settings, "PreToolUse", tool_name="mcp__other__ping", tool_input=None)
+
+    assert "~/.zshrc (mentioned in: " in send(settings, "Stop", stop_hook_active=False)
+    logs = [log.read_text() for log in home.rglob("actions.jsonl")]
+    assert len(logs) == 1
+    assert "1234" not in logs[0].partition(", ")[2]
+
+
+def test_parallel_sessions_do_not_claim_an_unmarked_server(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A real server without a mark would also be found by the tests that run at the same time.
+    found: dict[str, Any] = {}
+    monkeypatch.setattr("aftermath.collectors.processes.collect", lambda *_, **__: dict(found))
+    sessions = [store.session("first"), store.session("second")]
+    for session in sessions:
+        hooks.on_session_start(session, store)
+    found["7@1"] = {
+        "pid": 7,
+        "command": "node server.js",
+        "ports": [3000],
+        "started_at": time.time(),
+        "from_agent": False,
+    }
+
+    for session in sessions:
+        answer = hooks.on_stop(session, store, already_asked=False)
+        assert answer is not None
+        assert answer.startswith("It is not known who started these.")
+        assert "node server.js :3000 (pid 7)" in answer

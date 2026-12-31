@@ -59,7 +59,7 @@ def _describe(process: psutil.Process, session_id: str, outer_ids: Collection[st
         "command": redact(shlex.join(process.cmdline())) or process.name(),
         "ports": ports,
         "started_at": process.create_time(),
-        "from_agent": bool(owners),
+        "from_agent": session_id in owners,
     }
 
 
