@@ -131,6 +131,16 @@ def test_folder_proves_nothing_when_a_program_is_needed(home: Path) -> None:
     assert not replace(CLAUDE_CODE, program="no-such-program").is_installed()
 
 
+def test_line_endings_stay_the_same() -> None:
+    agent = replace(CLAUDE_CODE, add_hooks=lambda text, events, command: text + command)
+    agent.hooks_path().parent.mkdir()
+    agent.hooks_path().write_bytes(b"a\r\nb\n")
+
+    hook_settings.install(agent)
+
+    assert agent.hooks_path().read_bytes().startswith(b"a\r\nb\n")
+
+
 def test_unknown_event_is_ignored() -> None:
     result = subprocess.run(
         shlex.split(f"{shlex.quote(sys.executable)} -EP -m aftermath.hooks"),

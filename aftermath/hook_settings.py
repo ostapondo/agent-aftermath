@@ -38,7 +38,8 @@ def _command(agent: Agent) -> str:
 
 
 def _read(path: Path) -> str:
-    return path.read_text() if path.exists() else ""
+    # Not read_text(), which would change the line endings of the whole file.
+    return path.read_bytes().decode() if path.exists() else ""
 
 
 def _write(path: Path, text: str) -> None:
