@@ -34,7 +34,13 @@ def remove(text: str) -> str:
 
 
 def parse(text: str) -> dict[str, Any]:
-    settings = json.loads(text or "{}")
+    try:
+        settings = json.loads(text or "{}")
+    except json.JSONDecodeError as error:
+        if text.startswith(("//", "/*"), error.pos):
+            # Some agents allow comments, but writing the file again would lose them.
+            raise ValueError("it has comments; remove them and try again") from error
+        raise
     if not isinstance(settings, dict):
         raise ValueError("expected a JSON object")
     return settings

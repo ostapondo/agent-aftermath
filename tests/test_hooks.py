@@ -96,6 +96,18 @@ def test_broken_settings_are_left_alone(settings: Path, content: str) -> None:
     assert settings.read_text() == content
 
 
+@pytest.mark.parametrize("content", ["// mine\n{}", '{"model": "x" /* mine */}'])
+def test_comments_are_kept_and_named_as_the_reason(settings: Path, content: str) -> None:
+    settings.parent.mkdir()
+    settings.write_text(content)
+
+    result = CliRunner().invoke(app, ["install-hooks"])
+
+    assert result.exit_code == 2
+    assert "comments" in result.output
+    assert settings.read_text() == content
+
+
 def test_settings_without_our_hooks_are_not_rewritten(settings: Path) -> None:
     settings.parent.mkdir()
     settings.write_text('{"model":"opus"}')
