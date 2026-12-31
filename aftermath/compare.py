@@ -37,6 +37,8 @@ def unreadable_sources(before: Snapshot, after: Snapshot) -> dict[str, str]:
         old, new = _unreadable(before.sources[source]), _unreadable(after.sources[source])
         # A file that is never readable is not news, and nobody can act on it.
         reasons |= dict.fromkeys(sorted(old ^ new), "it was readable only once")
+        # But in a folder with too many files, there is a lot that nobody has looked at.
+        reasons |= {n: i["unreadable"] for n, i in after.sources[source].items() if "too_many" in i}
     return {**reasons, **before.unavailable, **after.unavailable}
 
 

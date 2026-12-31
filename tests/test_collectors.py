@@ -13,6 +13,7 @@ import pytest
 from aftermath.agents import AGENTS
 from aftermath.agents.claude_code import CLAUDE_CODE
 from aftermath.collectors import files, processes, take_snapshot
+from aftermath.compare import unreadable_sources
 from aftermath.models import Item, Snapshot
 from aftermath.storage import Store
 
@@ -335,7 +336,12 @@ def test_too_many_files_are_reported(
 
     (home / ".config/c").write_text("x")
 
-    assert "more than 2 files" in take_snapshot(store, "test").unavailable["files"]
+    (home / ".zshrc").write_text("x")
+    snapshot = take_snapshot(store, "test")
+
+    # The other places are still checked.
+    assert snapshot.sources["files"].keys() == {"~/.config", "~/.zshrc"}
+    assert unreadable_sources(snapshot, snapshot) == {"~/.config": "more than 2 files"}
 
 
 def test_process_without_a_port_is_a_leftover() -> None:

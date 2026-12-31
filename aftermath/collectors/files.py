@@ -8,7 +8,7 @@ from pathlib import Path
 
 from aftermath.agents import AGENTS
 from aftermath.collectors.folders import short_name
-from aftermath.models import CollectorError, Item, Snapshot
+from aftermath.models import Item, Snapshot
 from aftermath.secrets import is_secret_file
 from aftermath.storage import Store
 
@@ -105,13 +105,21 @@ def watched_since(before: Snapshot) -> list[str]:
 def collect(store: Store, watched: Iterable[str] = WATCHED) -> dict[str, Item]:
     items: dict[str, Item] = {}
     for name in watched:
-        for path in _files_in(Path(name).expanduser(), items):
-            item = describe(path, store)
-            if item is not None:
-                items[short_name(path)] = item
-            if len(items) > _MAX_FILES:
-                # A link may lead to a huge folder, and hooks must stay fast.
-                raise CollectorError(f"more than {_MAX_FILES} files in {name}")
+        items |= _collect_one(name, store)
+    return items
+
+
+def _collect_one(name: str, store: Store) -> dict[str, Item]:
+    items: dict[str, Item] = {}
+    root = Path(name).expanduser()
+    for path in _files_in(root, items):
+        item = describe(path, store)
+        if item is not None:
+            items[short_name(path)] = item
+        if len(items) > _MAX_FILES:
+            # A link may lead to a huge folder, and hooks must stay fast.
+            reason = f"more than {_MAX_FILES} files"
+            return {short_name(root): {"link": None, "unreadable": reason, "too_many": True}}
     return items
 
 
