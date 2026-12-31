@@ -1,0 +1,168 @@
+"""What must be true for every agent. What is special about one is tested in its own file."""
+
+import io
+import json
+import re
+import shlex
+import subprocess
+import sys
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from aftermath import hook_settings, hooks
+from aftermath.agents import AGENTS, json_hooks
+from aftermath.agents.agent import Agent, Event
+from aftermath.agents.claude_code import CLAUDE_CODE
+from aftermath.agents.codex import CODEX
+from aftermath.collectors.files import watched
+from aftermath.storage import Store
+
+README = Path(__file__).parents[2] / "README.md"
+every_agent = pytest.mark.parametrize("agent", AGENTS.values(), ids=AGENTS)
+
+
+@every_agent
+def test_installing_twice_changes_nothing_and_removing_leaves_nothing(agent: Agent) -> None:
+    hook_settings.install(agent)
+    installed = agent.hooks_path().read_text()
+    assert "aftermath.hooks" in installed
+
+    hook_settings.install(agent)
+    assert agent.hooks_path().read_text() == installed
+
+    hook_settings.remove(agent)
+    if agent.hooks_path().exists():
+        assert "aftermath" not in agent.hooks_path().read_text()
+
+
+@every_agent
+def test_removing_without_hooks_creates_nothing(agent: Agent) -> None:
+    hook_settings.remove(agent)
+
+    assert not agent.hooks_path().exists()
+
+
+@every_agent
+def test_old_hooks_are_replaced_after_python_has_moved(
+    agent: Agent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Never undo() everything here: that would bring back the real home folder.
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "executable", "/old folder/python")
+        hook_settings.install(agent)
+    hook_settings.install(agent)
+
+    assert "old folder" not in agent.hooks_path().read_text()
+
+
+@every_agent
+def test_hooks_file_is_watched(agent: Agent) -> None:
+    assert f"{agent.default_folder()}/{agent.hooks_file}" in watched()
+
+
+@every_agent
+def test_readme_names_the_agent(agent: Agent) -> None:
+    assert f"| {agent.name} |" in README.read_text()
+
+
+@every_agent
+def test_id_fits_into_a_command(agent: Agent) -> None:
+    assert re.fullmatch(r"[a-z-]+", agent.id)
+
+
+@pytest.mark.parametrize(
+    "agent", [agent for agent in AGENTS.values() if agent.add_hooks is json_hooks.add]
+)
+def test_broken_hooks_file_is_not_overwritten(agent: Agent) -> None:
+    path = agent.hooks_path()
+    path.parent.mkdir(parents=True)
+    path.write_text("{ broken")
+
+    with pytest.raises(ValueError):
+        hook_settings.install(agent)
+
+    assert path.read_text() == "{ broken"
+
+
+def test_file_that_becomes_empty_goes_to_the_trash() -> None:
+    agent = Agent(
+        id="x",
+        name="X",
+        folder="~/.x",
+        watched=(),
+        hooks_file="hooks/aftermath.json",
+        events={},
+        add_hooks=lambda text, events, command: command,
+        remove_hooks=lambda text: "",
+    )
+    hook_settings.install(agent)
+    command = agent.hooks_path().read_text()
+    hook_settings.remove(agent)
+
+    assert command.endswith(" -m aftermath.hooks x")
+    assert not agent.hooks_path().exists()
+    [trashed] = (Store().root / "trash").glob("*/aftermath.json")
+    assert trashed.read_text() == command
+
+
+def test_unknown_event_is_ignored() -> None:
+    result = subprocess.run(
+        shlex.split(f"{shlex.quote(sys.executable)} -EP -m aftermath.hooks"),
+        input='{"session_id": "abc", "hook_event_name": "Notification"}',
+        capture_output=True,
+        text=True,
+    )
+
+    assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
+
+
+@pytest.mark.parametrize("agent", [CLAUDE_CODE, CODEX])
+def test_commands_of_the_first_agents_stay_the_same(agent: Agent) -> None:
+    hook_settings.install(agent)
+
+    [group] = json.loads(agent.hooks_path().read_text())["hooks"]["Stop"]
+    # Otherwise Codex would ask every user to approve the hooks again.
+    assert group["hooks"][0]["command"] == f"{sys.executable} -EP -m aftermath.hooks"
+
+
+@every_agent
+def test_linked_settings_stay_a_link(agent: Agent, home: Path) -> None:
+    link = agent.current_folder() / agent.hooks_file
+    target = home / "dotfiles/hooks"
+    target.parent.mkdir()
+    link.parent.mkdir(parents=True)
+    link.symlink_to(target)
+
+    hook_settings.install(agent)
+
+    assert link.is_symlink()
+    assert "aftermath.hooks" in target.read_text()
+
+
+def test_hook_with_an_id_uses_the_words_of_its_agent(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], home: Path
+) -> None:
+    def read_event(payload: dict[str, str]) -> Event:
+        return Event("start" if payload["when"] == "begin" else "stop", payload["chat"])
+
+    agent = replace(CLAUDE_CODE, id="x", read_event=read_event, ask=lambda _: print("clean up"))
+    monkeypatch.setitem(AGENTS, "x", agent)
+    monkeypatch.setattr(sys, "argv", ["aftermath.hooks", "x"])
+    for when in ("begin", "end"):
+        monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"when": when, "chat": "abc"})))
+        hooks.main()
+        (home / ".zshrc").write_text("x")
+
+    assert capsys.readouterr().out == "clean up\n"
+
+
+def test_hooks_with_an_id_are_removed() -> None:
+    agent = replace(CLAUDE_CODE, id="new-agent", id_in_command=True)
+    hook_settings.install(agent)
+    assert "aftermath.hooks new-agent" in agent.hooks_path().read_text()
+
+    hook_settings.remove(agent)
+
+    assert agent.hooks_path().read_text() == "{}\n"

@@ -1,91 +1,52 @@
-"""Add our hooks to the settings of Claude Code and Codex, and remove them again."""
+"""Add our hooks to the settings of an agent, and remove them again."""
 
-import json
 import shlex
+import shutil
 import sys
+import time
 from pathlib import Path
-from typing import Any, NamedTuple
 
-from aftermath.collectors.files import codex_folder
-from aftermath.hooks import CLAUDE_EVENTS, CODEX_EVENTS
-from aftermath.storage import write_atomic
-
-_MODULE = "aftermath.hooks"
+from aftermath.agents.agent import Agent
+from aftermath.storage import Store, write_atomic
 
 
-class Agent(NamedTuple):
-    name: str
-    settings_file: Path
-    events: dict[str, str | None]
+def install(agent: Agent) -> None:
+    path = agent.hooks_path()
+    old = _read(path)
+    new = agent.add_hooks(old, agent.events, _command(agent))
+    if new != old:
+        _write(path, new)
 
 
-def supported_agents() -> list[Agent]:
-    return [
-        Agent("Claude Code", Path.home() / ".claude/settings.json", CLAUDE_EVENTS),
-        Agent("Codex", codex_folder() / "hooks.json", CODEX_EVENTS),
-    ]
+def remove(agent: Agent) -> None:
+    path = agent.hooks_path()
+    old = _read(path)
+    new = agent.remove_hooks(old)
+    if new == old:
+        return
+    if new:
+        _write(path, new)
+    else:
+        _move_to_trash(path)
 
 
-def install(settings_file: Path, events: dict[str, str | None] = CLAUDE_EVENTS) -> None:
-    settings = _read(settings_file)
-    ours = {event: _hook_group(tools) for event, tools in events.items()}
-    installed = settings.get("hooks") or {}
-    if all(group in installed.get(event, []) for event, group in ours.items()):
-        return  # Codex approves hooks by position, so nothing is moved without need.
-    settings = _without_our_hooks(settings)
-    hooks = settings.setdefault("hooks", {})
-    for event, group in ours.items():
-        hooks.setdefault(event, []).append(group)
-    _write(settings_file, settings)
-
-
-def remove(settings_file: Path) -> None:
-    settings = _read(settings_file)
-    cleaned = _without_our_hooks(settings)
-    if cleaned != settings:
-        _write(settings_file, cleaned)
-
-
-def _read(settings_file: Path) -> dict[str, Any]:
-    if not settings_file.exists():
-        return {}
-    settings = json.loads(settings_file.read_text())
-    if not isinstance(settings, dict):
-        raise ValueError("expected a JSON object")
-    return settings
-
-
-def _write(settings_file: Path, settings: dict[str, Any]) -> None:
-    mode = settings_file.stat().st_mode & 0o777 if settings_file.exists() else 0o600
-    content = json.dumps(settings, indent=2, ensure_ascii=False) + "\n"
-    # resolve() keeps the link when the settings live in a dotfiles repository.
-    write_atomic(settings_file.resolve(), content.encode(), mode)
-
-
-def _hook_group(tools: str | None) -> dict[str, Any]:
+def _command(agent: Agent) -> str:
     # The full path to Python makes the hooks work whatever PATH the agent has.
     # -E and -P stop Python from importing files of the project that the agent works in.
-    command = f"{shlex.quote(sys.executable)} -EP -m {_MODULE}"
-    group: dict[str, Any] = {"hooks": [{"type": "command", "command": command}]}
-    return {**group, "matcher": tools} if tools else group
+    command = f"{shlex.quote(sys.executable)} -EP -m aftermath.hooks"
+    return f"{command} {agent.id}" if agent.id_in_command else command
 
 
-def _without_our_hooks(settings: dict[str, Any]) -> dict[str, Any]:
-    events = {}
-    for event, groups in (settings.get("hooks") or {}).items():
-        cleaned = [(group, _without_our_commands(group)) for group in groups]
-        # Only groups that we emptied are dropped.
-        if remaining := [new for old, new in cleaned if new == old or new["hooks"]]:
-            events[event] = remaining
-    others = {key: value for key, value in settings.items() if key != "hooks"}
-    return {**others, "hooks": events} if events else others
+def _read(path: Path) -> str:
+    return path.read_text() if path.exists() else ""
 
 
-def _without_our_commands(group: dict[str, Any]) -> dict[str, Any]:
-    """Keep the user's own hooks, even when they share a group with ours."""
-    if "hooks" not in group:
-        return group
-    hooks = [
-        hook for hook in group["hooks"] if not hook.get("command", "").endswith(f" -m {_MODULE}")
-    ]
-    return {**group, "hooks": hooks}
+def _write(path: Path, text: str) -> None:
+    mode = path.stat().st_mode & 0o777 if path.exists() else 0o600
+    write_atomic(path, text.encode(), mode)
+
+
+def _move_to_trash(path: Path) -> None:
+    trash = Store().root / "trash" / str(time.time_ns()) / path.name
+    trash.parent.mkdir(parents=True, mode=0o700)
+    shutil.move(path, trash)

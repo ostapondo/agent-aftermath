@@ -3,12 +3,16 @@
 Nothing here may read or change the real settings of whoever runs the tests.
 """
 
+import os
 import subprocess
 from pathlib import Path
 
 import pytest
 
 from aftermath.storage import Store
+
+# A test that undoes its patches must not get back to the real home folder.
+os.environ["HOME"] = os.environ["USERPROFILE"] = "/no-real-home-in-tests"
 
 FAKE_TOOLS = {
     "brew": """

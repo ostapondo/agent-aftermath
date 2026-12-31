@@ -4,13 +4,16 @@ import signal
 import subprocess
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import psutil
 import pytest
 
+from aftermath.agents import AGENTS
+from aftermath.agents.claude_code import CLAUDE_CODE
 from aftermath.collectors import files, processes, take_snapshot
-from aftermath.models import Item
+from aftermath.models import Item, Snapshot
 from aftermath.storage import Store
 
 
@@ -220,6 +223,35 @@ def test_process_that_ends_while_it_is_read_is_skipped(monkeypatch: pytest.Monke
     monkeypatch.setattr(psutil.Process, "net_connections", lambda *_: fail(psutil.Process()))
 
     assert processes.collect("mine") == {}
+
+
+def test_newly_supported_agent_does_not_add_files_to_an_open_session(
+    home: Path, store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (home / ".new").mkdir()
+    (home / ".new/settings.json").write_text("mine")
+    before = take_snapshot(store, "test")
+    agent = replace(CLAUDE_CODE, id="new", folder="~/.new")
+    monkeypatch.setitem(AGENTS, "new", agent)
+
+    assert "~/.new/settings.json" in take_snapshot(store, "other").sources["files"]
+    assert take_snapshot(store, "test", before).sources["files"] == {}
+    assert take_snapshot(store, "test", Snapshot(1)).sources["files"] == {}
+
+
+def test_session_of_the_first_version_watches_the_same_files(
+    home: Path, tmp_path: Path, store: Store
+) -> None:
+    names = {".claude/settings.json", ".claude/CLAUDE.md", ".codex/hooks.json", "moved/config.toml"}
+    for name in names:
+        (home / name).parent.mkdir(exist_ok=True)
+        (home / name).write_text("x")
+    session = store.session("old")
+    session.save("before", {"created_at": 1, "sources": {}, "codex_folder": f"{home}/moved"})
+
+    after = take_snapshot(store, "old", session.snapshot("before"))
+
+    assert after.sources["files"].keys() == {f"~/{name}" for name in names}
 
 
 def test_codex_folder_behind_a_link_is_listed_once(
