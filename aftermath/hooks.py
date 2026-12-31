@@ -31,7 +31,7 @@ CODEX_EVENTS = {
 }
 
 # Reading a file is no evidence of changing it.
-_READING_TOOL = re.compile(r"mcp__.*__(?:read|get|list|search)")
+_READING_TOOL = re.compile(r"mcp__.*__(?:read|get|list|search(?!.*replace))")
 # Other tool input may be file content, which must not be stored.
 _PATH_NAME = re.compile(r"(?:path|file|filename|directory|folder|source|destination)s?$", re.I)
 _PATH = re.compile(r"(?:~/|/(?!/))[^\n]{1,1000}")
@@ -66,7 +66,8 @@ def on_tool_use(session: Session, event: dict[str, Any]) -> None:
 def _commands_and_paths(value: Any, name: str = "") -> Iterator[str]:
     """Find what a tool was asked to do, at any depth, because every MCP tool has its own input."""
     if name == "command" and isinstance(value, str | list):
-        yield value if isinstance(value, str) else " ".join(map(str, value))
+        words = [value] if isinstance(value, str) else value
+        yield " ".join(word for word in words if isinstance(word, str))
     elif isinstance(value, dict):
         for key, inner in value.items():
             yield from _commands_and_paths(inner, key)
@@ -108,28 +109,33 @@ def on_stop(session: Session, store: Store, *, already_asked: bool) -> str | Non
         session.save_snapshot("after", after)
 
     found = leftovers(store, session, before, after)
-    unreadable = unreadable_sources(before, after)
-    # What was cleaned up is forgotten, so that it is news again if it comes back.
     still_there = {change.key for change in (*found.own, *found.possibly_others)}
     asked = {
-        key: digest
+        key: digest if key in still_there or key.split(":")[0] not in after.sources else "gone"
         for key, digest in progress.get("asked", {}).items()
-        if key in still_there or key.split(":")[0] not in after.sources
     }
 
     def is_news(change: Change) -> bool:
         if change.key not in asked:
             return True
-        # An app may rewrite its own settings all the time, so new content alone is not enough.
+        # Apps rewrite their settings and lock files all the time, so a change is not enough.
         return change.digest != asked[change.key] and change.evidence in new_actions
 
     changes = [change for change in found.own if is_news(change)]
-    unreadable = {source: reason for source, reason in unreadable.items() if source not in asked}
+    asked_unreadable = progress.get("unreadable", [])
+    unreadable = {
+        source: reason
+        for source, reason in unreadable_sources(before, after).items()
+        if source not in asked_unreadable
+    }
     instructions = None
     if not already_asked and (changes or unreadable):
-        asked |= {change.key: change.digest for change in changes} | dict.fromkeys(unreadable)
+        asked |= {change.key: change.digest for change in changes}
+        asked_unreadable += unreadable
         instructions = report.for_agent(changes, unreadable)
-    session.save("progress", {"actions": len(actions), "asked": asked})
+    session.save(
+        "progress", {"actions": len(actions), "asked": asked, "unreadable": asked_unreadable}
+    )
     return instructions
 
 

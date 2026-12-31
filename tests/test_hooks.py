@@ -291,7 +291,7 @@ def test_parallel_sessions_do_not_claim_an_unmarked_server(
         assert "node server.js :3000 (pid 7)" in answer
 
 
-def test_change_that_comes_back_after_cleanup_is_reported_again(home: Path) -> None:
+def test_change_that_the_agent_brings_back_is_reported_again(home: Path) -> None:
     settings = home / ".codex/hooks.json"
     hook_settings.install(settings, hook_settings.CODEX_EVENTS)
     send(settings, "SessionStart")
@@ -300,9 +300,36 @@ def test_change_that_comes_back_after_cleanup_is_reported_again(home: Path) -> N
     (home / ".zshrc").unlink()
     assert send(settings, "Stop", stop_hook_active=True) == ""
 
-    (home / ".zshrc").write_text("y")
+    # An app may create and delete the same file again and again.
+    (home / ".zshrc").write_text("x")
+    assert send(settings, "Stop", stop_hook_active=False) == ""
 
+    send(settings, "PreToolUse", tool_input={"command": "echo x > ~/.zshrc"})
     assert "~/.zshrc" in send(settings, "Stop", stop_hook_active=False)
+
+
+def test_docker_started_during_the_session_is_reported_once(home: Path) -> None:
+    settings = home / ".codex/hooks.json"
+    hook_settings.install(settings, hook_settings.CODEX_EVENTS)
+    error = home / "fake/docker-error"
+    error.write_text("Cannot connect to the Docker daemon at unix:///var/run/docker.sock.")
+    send(settings, "SessionStart")
+    error.unlink()
+
+    assert "docker" in send(settings, "Stop", stop_hook_active=False)
+    assert send(settings, "Stop", stop_hook_active=True) == ""
+    assert send(settings, "Stop", stop_hook_active=False) == ""
+
+
+def test_another_version_of_a_known_package_is_reported(home: Path) -> None:
+    settings = home / ".codex/hooks.json"
+    hook_settings.install(settings, hook_settings.CODEX_EVENTS)
+    send(settings, "SessionStart")
+    for version in ("1.0.0", "2.0.0"):
+        packages = {"dependencies": {"eslint": {"version": version}}}
+        (home / "fake/npm").write_text(json.dumps(packages))
+        send(settings, "PreToolUse", tool_input={"command": f"npm i -g eslint@{version}"})
+        assert version in send(settings, "Stop", stop_hook_active=False)
 
 
 def test_reading_or_rewriting_a_known_file_is_no_news(home: Path) -> None:
@@ -342,9 +369,14 @@ def test_reading_with_an_mcp_tool_is_no_evidence(home: Path, settings: Path) -> 
     send(settings, "PostToolUse", tool_name="mcp__my_fs__read_file", tool_input=path)
     assert Store().session("abc-123").actions() == []
 
+    command = {"command": ["sed", {"content": "PIN 1234"}, "x"]}
+    send(settings, "PostToolUse", tool_name="mcp__fs__search_and_replace", tool_input=command)
     move = {"source": f"{home}/secret", "destination": f"{home}/.zshrc"}
     send(settings, "PostToolUse", tool_name="mcp__my_fs__move_file", tool_input=move)
-    assert Store().session("abc-123").actions() == [f"{home}/secret {home}/.zshrc"]
+    assert Store().session("abc-123").actions() == [
+        "sed x",
+        f"{home}/secret {home}/.zshrc",
+    ]
 
 
 @pytest.mark.parametrize("events", [hook_settings.CLAUDE_EVENTS, hook_settings.CODEX_EVENTS])

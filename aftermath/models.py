@@ -53,4 +53,6 @@ class Change:
 
     @property
     def digest(self) -> str | None:
-        return (self.after or {}).get("sha256")
+        """Tell two states of the same thing apart."""
+        after = self.after or {}
+        return after.get("sha256") or after.get("version")

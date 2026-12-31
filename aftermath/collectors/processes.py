@@ -10,6 +10,9 @@ from aftermath.models import Item
 from aftermath.secrets import redact
 from aftermath.storage import SESSION_VARIABLE
 
+# On macOS, psutil raises SystemError if a process ends while it is being read.
+_UNREADABLE = (psutil.Error, OSError, SystemError)
+
 
 def collect(session_id: str, outer_ids: Collection[str] = ()) -> dict[str, Item]:
     """List processes. Outer ids name the sessions that this one was started in."""
@@ -27,7 +30,7 @@ def collect(session_id: str, outer_ids: Collection[str] = ()) -> dict[str, Item]
             if item and (item["ports"] or process.pid not in helpers):
                 # The start time tells apart two processes that got the same id.
                 items[f"{process.pid}@{int(process.create_time())}"] = item
-        except (psutil.Error, OSError):
+        except _UNREADABLE:
             continue  # The process has ended, or macOS protects it.
     return items
 
@@ -67,5 +70,5 @@ def _sessions_of(process: psutil.Process) -> list[str]:
     try:
         value = process.environ().get(SESSION_VARIABLE)
         return value.split("/") if value else []
-    except (psutil.Error, OSError):
+    except _UNREADABLE:
         return []  # macOS hides the environment of its own programs.

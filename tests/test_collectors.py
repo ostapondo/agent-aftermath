@@ -196,3 +196,13 @@ def test_custom_codex_folder_is_tracked(
 
     assert {f"{folder}/config.toml", "~/.codex/config.toml"} <= before.sources["files"].keys()
     assert after.sources["files"] == before.sources["files"]
+
+
+def test_process_that_ends_while_it_is_read_is_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(_: psutil.Process) -> None:
+        raise SystemError("returned a result with an exception set")
+
+    monkeypatch.setattr(psutil.Process, "environ", fail)
+    monkeypatch.setattr(psutil.Process, "net_connections", lambda *_: fail(psutil.Process()))
+
+    assert processes.collect("mine") == {}
