@@ -23,6 +23,18 @@ def _parse_npm(output: str) -> dict[str, str]:
     return {name: details.get("version", "") for name, details in dependencies.items()}
 
 
+def _parse_pnpm(output: str) -> dict[str, str]:
+    data = json.loads(output)
+    if not isinstance(data, list):
+        raise ValueError("expected a list of pnpm global folders")
+    packages = {}
+    for folder in data:
+        dependencies = folder.get("dependencies", {})
+        for name, details in dependencies.items():
+            packages[name] = details.get("version", "")
+    return packages
+
+
 def _parse_uv(output: str) -> dict[str, str]:
     # Lines that start with "-" name the commands of the tool above them.
     return _parse_lines("\n".join(x for x in output.splitlines() if not x.startswith("-")))
@@ -73,6 +85,7 @@ MANAGERS = {
         "npm uninstall -g",
         fails_on_warnings=True,
     ),
+    "pnpm": PackageManager(("pnpm", "ls", "-g", "--json"), _parse_pnpm, "pnpm remove -g"),
     "uv": PackageManager(("uv", "tool", "list"), _parse_uv, "uv tool uninstall"),
     "pipx": PackageManager(("pipx", "list", "--short"), _parse_lines, "pipx uninstall"),
     "cargo": PackageManager(("cargo", "install", "--list"), _parse_cargo, "cargo uninstall"),
