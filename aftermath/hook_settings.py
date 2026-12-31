@@ -1,27 +1,41 @@
-"""Add our hooks to the Claude Code settings, and remove them again."""
+"""Add our hooks to the settings of Claude Code and Codex, and remove them again."""
 
 import json
+import os
 import shlex
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
-from aftermath.hooks import EVENTS
+from aftermath.hooks import CLAUDE_EVENTS, CODEX_EVENTS
 from aftermath.storage import write_atomic
 
 _MODULE = "aftermath.hooks"
 
 
-def install(settings_file: Path) -> None:
-    settings = _without_our_hooks(_read(settings_file))
-    # The full path to Python makes the hooks work whatever PATH Claude Code has.
-    # -E and -P stop Python from importing files of the project that the agent works in.
-    command = f"{shlex.quote(sys.executable)} -EP -m {_MODULE}"
+class Agent(NamedTuple):
+    name: str
+    settings_file: Path
+    events: dict[str, str | None]
+
+
+def supported_agents() -> list[Agent]:
+    codex_folder = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    return [
+        Agent("Claude Code", Path.home() / ".claude/settings.json", CLAUDE_EVENTS),
+        Agent("Codex", codex_folder / "hooks.json", CODEX_EVENTS),
+    ]
+
+
+def install(settings_file: Path, events: dict[str, str | None] = CLAUDE_EVENTS) -> None:
+    settings = _read(settings_file)
+    ours = {event: _hook_group(tools) for event, tools in events.items()}
+    installed = settings.get("hooks") or {}
+    if all(group in installed.get(event, []) for event, group in ours.items()):
+        return  # Codex approves hooks by position, so nothing is moved without need.
+    settings = _without_our_hooks(settings)
     hooks = settings.setdefault("hooks", {})
-    for event, tools in EVENTS.items():
-        group: dict[str, Any] = {"hooks": [{"type": "command", "command": command}]}
-        if tools:
-            group["matcher"] = tools
+    for event, group in ours.items():
         hooks.setdefault(event, []).append(group)
     _write(settings_file, settings)
 
@@ -47,11 +61,20 @@ def _write(settings_file: Path, settings: dict[str, Any]) -> None:
     write_atomic(settings_file.resolve(), content.encode(), mode)
 
 
+def _hook_group(tools: str | None) -> dict[str, Any]:
+    # The full path to Python makes the hooks work whatever PATH the agent has.
+    # -E and -P stop Python from importing files of the project that the agent works in.
+    command = f"{shlex.quote(sys.executable)} -EP -m {_MODULE}"
+    group: dict[str, Any] = {"hooks": [{"type": "command", "command": command}]}
+    return {**group, "matcher": tools} if tools else group
+
+
 def _without_our_hooks(settings: dict[str, Any]) -> dict[str, Any]:
     events = {}
     for event, groups in (settings.get("hooks") or {}).items():
-        cleaned = [_without_our_commands(group) for group in groups]
-        if remaining := [group for group in cleaned if group["hooks"]]:
+        cleaned = [(group, _without_our_commands(group)) for group in groups]
+        # Only groups that we emptied are dropped.
+        if remaining := [new for old, new in cleaned if new == old or new["hooks"]]:
             events[event] = remaining
     others = {key: value for key, value in settings.items() if key != "hooks"}
     return {**others, "hooks": events} if events else others
@@ -59,6 +82,8 @@ def _without_our_hooks(settings: dict[str, Any]) -> dict[str, Any]:
 
 def _without_our_commands(group: dict[str, Any]) -> dict[str, Any]:
     """Keep the user's own hooks, even when they share a group with ours."""
+    if "hooks" not in group:
+        return group
     hooks = [
         hook for hook in group["hooks"] if not hook.get("command", "").endswith(f" -m {_MODULE}")
     ]

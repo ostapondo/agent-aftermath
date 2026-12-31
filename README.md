@@ -26,8 +26,9 @@ uv tool install git+https://github.com/ostapondo/agent-aftermath
 
 ## Let agents check themselves
 
-**Claude Code** does it automatically after `aftermath install-hooks`. When a task is done, the agent is
-asked once to clean up or explain what it left. `aftermath remove-hooks` turns this off.
+**Claude Code and Codex** do it automatically after `aftermath install-hooks`. When a task is done, the
+agent is asked once to clean up or explain what it left. Codex runs the hooks only after you approve them:
+type `/hooks` there. `aftermath remove-hooks` turns this off.
 
 **Any other agent**: start it with `aftermath run -- <agent>` and add this to its `AGENTS.md`:
 
@@ -53,6 +54,8 @@ Exit code 1 means you left something behind: clean it up or explain why it stays
 - Files that look secret are never stored, so they cannot be restored.
 - Changes made by you or other programs at the same time also show up.
 - It reports changes; it does not prevent them.
+- Codex does not mark what it starts. To find also processes without a port, start it with
+  `aftermath run -- codex --no-daemon`.
 - Everything stays on your computer, in `~/.local/state/aftermath`.
 
 ## Contributing

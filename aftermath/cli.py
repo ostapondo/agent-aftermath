@@ -8,6 +8,7 @@ import sys
 import time
 from collections.abc import Callable
 from dataclasses import asdict
+from functools import partial
 from pathlib import Path
 from typing import Annotated
 
@@ -137,31 +138,47 @@ def list_sessions() -> None:
 
 @app.command()
 def install_hooks() -> None:
-    """Make Claude Code check itself automatically after every task."""
+    """Make Claude Code and Codex check themselves automatically after every task."""
     if "uv/archive" in sys.executable or "/.cache/uv/" in sys.executable:
         raise typer.BadParameter("run `uv tool install agent-aftermath` first; uvx is temporary")
-    _edit_settings(hook_settings.install)
-    console.print("Hooks installed. They work in new Claude Code sessions.")
+    agents = [a for a in hook_settings.supported_agents() if a.settings_file.parent.is_dir()]
+    if not agents:
+        raise typer.BadParameter("found neither Claude Code nor Codex on this computer")
+    failed = False
+    for agent in agents:
+        if _edit_settings(agent.settings_file, partial(hook_settings.install, events=agent.events)):
+            console.print(f"Hooks installed for {agent.name}. They work in new sessions.")
+            if agent.name == "Codex":
+                console.print("Codex runs them only after you approve them: type /hooks in Codex.")
+        else:
+            failed = True
+    if failed:
+        raise typer.Exit(2)
 
 
 @app.command()
 def remove_hooks() -> None:
-    """Stop the automatic checks in Claude Code."""
-    _edit_settings(hook_settings.remove)
-    console.print("Hooks removed.")
+    """Stop the automatic checks in Claude Code and Codex."""
+    results = [
+        _edit_settings(agent.settings_file, hook_settings.remove)
+        for agent in hook_settings.supported_agents()
+    ]
+    if not all(results):
+        raise typer.Exit(2)
+    console.print("Hooks removed. If you have other hooks in Codex, check them with /hooks.")
 
 
 def main() -> None:
     app()
 
 
-def _edit_settings(edit: Callable[[Path], None]) -> None:
-    settings_file = Path.home() / ".claude/settings.json"
+def _edit_settings(settings_file: Path, edit: Callable[[Path], None]) -> bool:
     try:
         edit(settings_file)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         errors.print(f"Did not change {settings_file}: {error}", markup=False)
-        raise typer.Exit(2) from error
+        return False
+    return True
 
 
 def _run_agent(command: list[str], session_id: str) -> int:

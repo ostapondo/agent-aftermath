@@ -33,8 +33,9 @@ def collect(repository: str, known: dict[str, Item]) -> dict[str, Item]:
 
 
 def _describe(path: str, details: dict[str, str]) -> Item:
-    # Without this option, git may write to the index while the agent uses it.
-    status = _git("--no-optional-locks", "-C", path, "status", "--porcelain")
+    # Without these options, git may write to the index or start a file system monitor.
+    options = ("--no-optional-locks", "-c", "core.fsmonitor=false")
+    status = _git(*options, "-C", path, "status", "--porcelain")
     return {
         "branch": details.get("branch", "").removeprefix("refs/heads/") or None,
         "uncommitted": bool(status),

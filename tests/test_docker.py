@@ -9,20 +9,14 @@ from aftermath.collectors import take_snapshot
 from aftermath.compare import unreadable_sources
 from aftermath.storage import Store
 
-CONTAINER = {
-    "ID": "abc",
-    "Names": "db",
-    "Image": "postgres:17",
-    "State": "running",
-    "Ports": "0.0.0.0:5432->5432/tcp",
-}
+CONTAINER = ["db", "abc", "postgres:17", "running", "0.0.0.0:5432->5432/tcp"]
 
 
 def test_forgotten_container_and_volume_are_reported(home: Path) -> None:
     runner = CliRunner()
     runner.invoke(app, ["snap"])
     (home / "fake/docker-ps").write_text(json.dumps(CONTAINER) + "\n")
-    (home / "fake/docker-volume").write_text('{"Name": "data", "Driver": "local"}\n')
+    (home / "fake/docker-volume").write_text('["data", "local"]\n')
 
     result = runner.invoke(app, ["check"])
 
@@ -58,6 +52,6 @@ def test_missing_docker_permission_is_reported(home: Path, store: Store) -> None
 
 
 def test_unknown_docker_output_is_reported(home: Path, store: Store) -> None:
-    (home / "fake/docker-ps").write_text('{"Id": "abc"}\n')
+    (home / "fake/docker-ps").write_text('["abc"]\n')
 
     assert "docker" in take_snapshot(store, "test").unavailable

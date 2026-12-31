@@ -130,6 +130,8 @@ def test_process_belongs_only_to_the_session_that_started_it() -> None:
         wait_for_port(server)
         mine = {item["pid"]: item for item in processes.collect("mine").values()}
         outer = {item["pid"]: item for item in processes.collect("outer").values()}
+        inside = {i["pid"] for i in processes.collect("new", outer_ids=["outer", "mine"]).values()}
+        beside = {i["pid"] for i in processes.collect("new", outer_ids=["outer"]).values()}
         other = {item["pid"]: item for item in processes.collect("other").values()}
     finally:
         server.kill()
@@ -138,6 +140,8 @@ def test_process_belongs_only_to_the_session_that_started_it() -> None:
     assert mine[server.pid]["from_agent"]
     assert mine[server.pid]["ports"]
     assert outer[server.pid]["from_agent"]
+    assert server.pid in inside
+    assert server.pid not in beside
     assert server.pid not in other
 
 

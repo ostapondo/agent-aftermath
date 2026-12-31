@@ -1,10 +1,11 @@
-"""Make Claude Code check itself: Claude Code runs this module at key moments of a session.
+"""Make an agent check itself: Claude Code or Codex runs this module at key moments of a session.
 
 It starts after every command of the agent, so slow imports are avoided here.
 """
 
 import json
 import os
+import re
 import shlex
 import sys
 from pathlib import Path
@@ -14,12 +15,22 @@ from aftermath.secrets import redact
 from aftermath.storage import SESSION_VARIABLE, Session, Store, nested_session
 
 # The events we need, each with the tools it is limited to.
-EVENTS = {
+CLAUDE_EVENTS = {
     "SessionStart": None,
     "PostToolUse": "Bash|Edit|Write",
     "PostToolUseFailure": "Bash|Edit|Write",
     "Stop": None,
 }
+CODEX_EVENTS = {
+    "SessionStart": None,
+    # Codex does not run PostToolUse for commands that fail or keep running, such as a server.
+    "PreToolUse": "Bash|apply_patch",
+    "Stop": None,
+}
+
+
+_PATCH = re.compile(r"\*\*\* Begin Patch.*?(?:\*\*\* End Patch|\Z)", re.DOTALL)
+_PATCHED_FILE = re.compile(r"^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$", re.MULTILINE)
 
 
 def on_session_start(session: Session, store: Store) -> None:
@@ -38,6 +49,8 @@ def on_tool_use(session: Session, event: dict[str, Any]) -> None:
     tool_input = event.get("tool_input", {})
     action = tool_input.get("command") or tool_input.get("file_path")
     if action and session.folder.exists():
+        # A patch is mostly file content, which must not be stored, so only its paths are kept.
+        action = _PATCH.sub(lambda patch: " ".join(_PATCHED_FILE.findall(patch[0])), action)
         session.log_action(redact(action))
 
 
@@ -81,7 +94,7 @@ def main() -> None:
     match event["hook_event_name"]:
         case "SessionStart":
             on_session_start(session, store)
-        case "PostToolUse" | "PostToolUseFailure":
+        case "PreToolUse" | "PostToolUse" | "PostToolUseFailure":
             on_tool_use(session, event)
         case "Stop":
             instructions = on_stop(

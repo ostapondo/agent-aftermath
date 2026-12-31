@@ -26,6 +26,7 @@ WATCHED = (
     "~/.claude/settings.json",
     "~/.claude/CLAUDE.md",
     "~/.codex/config.toml",
+    "~/.codex/hooks.json",
     "~/.codex/AGENTS.md",
     "~/.cursor/mcp.json",
     "~/.config",
