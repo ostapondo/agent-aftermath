@@ -43,10 +43,12 @@ def test_docker_that_is_off_is_no_problem(home: Path, store: Store, error: str) 
     assert "docker" in unreadable_sources(off, on)
 
 
-def test_missing_docker_permission_is_reported(home: Path, store: Store) -> None:
-    (home / "fake/docker-error").write_text(
-        "permission denied while trying to connect to the Docker daemon socket"
-    )
+@pytest.mark.parametrize(
+    "error",
+    ["permission denied while trying to connect to the Docker daemon socket", "invalid config"],
+)
+def test_docker_that_fails_is_reported(home: Path, store: Store, error: str) -> None:
+    (home / "fake/docker-error").write_text(error)
 
     assert "docker" in take_snapshot(store, "test").unavailable
 
