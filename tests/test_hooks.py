@@ -206,7 +206,7 @@ def test_codex_is_asked_to_clean_up(home: Path) -> None:
 
     assert answer["decision"] == "block"
     assert "~/.zshrc (mentioned in: ~/.zshrc)" in answer["reason"]
-    assert all("1234" not in log.read_text() for log in home.rglob("actions.jsonl"))
+    assert all("PIN" not in log.read_text() for log in home.rglob("actions.jsonl"))
 
 
 def test_hooks_are_installed_for_the_agents_found(home: Path) -> None:
