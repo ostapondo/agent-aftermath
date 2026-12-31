@@ -27,6 +27,7 @@ TOKENS = [
     "dapi" + "0" * 32,
     "shpat_" + "0" * 32,
     "123456789:" + "a" * 35,
+    "discord.com/api/webhooks/" + "1/abc",
     "hooks.slack.com/services/" + "T0/B0/abc",
 ]
 
@@ -102,6 +103,9 @@ def test_known_tokens_are_removed(token: str) -> None:
         ),
         ("redis-server --requirepass hunter2", "redis-server --requirepass ***"),
         ("curl 'https://x.com/a?sig=hunter2'", "curl 'https://x.com/a?sig=***'"),
+        ("PASSWORD=`date`hunter2 x", "PASSWORD=*** x"),
+        ("RUBYPASS=hunter2 x", "RUBYPASS=*** x"),
+        ("poetry config pypi-token.pypi hunter2", "poetry config pypi-token.pypi ***"),
         ("run ['--token', 'hunter2', 'x']", "run ['--token', ***, 'x']"),
     ],
 )
@@ -134,6 +138,16 @@ def test_ordinary_commands_stay_readable(command: str) -> None:
         ("id_ed25519", True),
         ("My-Token.txt", True),
         (".vault_password", True),
+        ("auth.json", True),
+        ("auth.toml", True),
+        ("sitemanager.xml", True),
+        (".bunfig.toml", True),
+        (".condarc", True),
+        (".gemrc", True),
+        (".yarnrc", True),
+        ("gradle.properties", True),
+        ("NuGet.Config", True),
+        ("pip.conf", True),
         (".zshrc", False),
     ],
 )
@@ -162,6 +176,15 @@ def test_secret_files_are_recognised_by_name(name: str, expected: bool) -> None:
         "tool --password hunter",
         "set -gx MY_TOKEN hunter",
         "password = 123456",
+        '{"refresh_token": "1//0gFAKE"}',
+        "token = 4/0AXfake",
+        "access_token: 123456789",
+        "password hunterpass",
+        "  password 123456789\nuser x",
+        'password "hunterpass"',
+        '"password" "hunterpass"',
+        "machine h login u password hunterpass",
+        '<add key="password" value="hunterpass" />',
         "max_tokens = 1\ntoken = hunter2",
     ],
 )
@@ -183,6 +206,8 @@ def test_secret_files_are_recognised_by_content(content: str) -> None:
         "export OPENAI_API_KEY=\"$(security find-generic-password -s 'openai' -w)\"",
         "export OPENAI_API_KEY=$WORK_KEY",
         "save_password = false",
+        "PasswordAuthentication yes\nUser me",
+        "Ask for the password first",
     ],
 )
 def test_ordinary_files_are_not_secret(content: str) -> None:
@@ -232,6 +257,7 @@ def test_secret_files_are_recognised_by_their_place(home: Path) -> None:
         "a1",
         "://1",
         "<pass ",
+        "-",
     ],
 )
 def test_long_lines_are_fast(piece: str) -> None:
@@ -249,6 +275,9 @@ def test_long_lines_are_fast(piece: str) -> None:
     [
         (["db", "--password=it's hunter2"], "db '--password=***'"),
         (["db", "--db-password", "it's -hunter2", "x"], "db --db-password *** x"),
+        (["env", "PASSWORD=two words"], "env 'PASSWORD=***'"),
+        (["x", "--db-pass=a b"], "x '--db-pass=***'"),
+        (["curl", "-H", "X-Api-Key: ab cd"], "curl -H 'X-Api-Key:***'"),
         (["next-server (v15)", "", ""], "'next-server (v15)'"),
         (["node", "server.js", "--port=1"], "node server.js --port=1"),
     ],

@@ -83,7 +83,7 @@ _IS = r"\\?[\"']?\]?\s*(?:=>|:=|==?|:)\s*"
 _SETTINGS = (
     SECRET_NAME + _IS,
     r"(?-i:[A-Z0-9]_(?:KEY|PAT))" + _IS,  # OPENAI_KEY=, but not sort_key=
-    r"(?<!by)(?<!com)(?:pass|pwd)" + _IS,  # DB_PASS=, MYSQL_PWD=, pass =
+    r"(?<!\bby)(?<!\bcom)(?:pass|pwd)" + _IS,  # DB_PASS=, MYSQL_PWD=, pass =
     r"\b(?:psk|credentials|npmAuthIdent|[\w-]{0,64}key-data)" + _IS,  # Wi-Fi, Yarn, Kubernetes
     r"\bBUNDLE_\w{1,100}?__\w{1,100}" + _IS,  # Ruby registries
 )
@@ -107,8 +107,8 @@ _OPTIONS = (
     r"\bbundle\s+config\s+(?:(?:set|--\w{1,20})\s+){0,3}\S{1,200}\s+(?=[^\s:]{1,200}:[^\s/])",
 )
 _OTHERS = (
-    r"--[\w-]{0,64}" + SECRET_NAME + r"[\"']\s*,\s*",  # "--api-key", in a list of arguments
-    r"--[\w-]{0,64}" + SECRET_NAME + r"\s+",
+    r"(?<!-)--[\w-]{0,64}" + SECRET_NAME + r"[\"']\s*,\s*",  # "--api-key", in a list of arguments
+    r"(?<!-)--[\w-]{0,64}" + SECRET_NAME + r"\s+",
     r"--(?:[\w-]{0,64}-)?(?:pass|pwd|requirepass|credentials)\s+",
     r"[?&](?:key|sig|signature)=",  # Signed links
     SECRET_NAME + r"</(?:key|string)>\s{0,200}<string>",  # LaunchAgents
@@ -121,9 +121,16 @@ _OTHERS = (
     r"(?-i:\bset\s+(?:-\w+\s+){0,3}\w{0,64}(?:KEY|PAT|TOKEN|SECRET|PASSWORD)\s+)",  # fish
 )
 # In a command, any word after a name may be the secret.
-_BARE_NAME = SECRET_NAME + r"[\"']?\s+(?!-)"
+_BARE_NAME = SECRET_NAME + r"[\"']?\s+(?!-\w\b|--\w)"
 # In a file, most of these are sentences or other settings, such as "PasswordAuthentication no".
-_BARE_NAME_IN_FILE = SECRET_NAME + r"[\"']?[ \t]+(?=[^\s\d]{0,200}\d)(?!\d+\b)"
+_BARE_NAME_IN_FILE = SECRET_NAME + r"[\"']?[ \t]+(?=[^\s\d]{0,200}\d)(?!\d+(?:\s|$))"
+# Unless it is clear that this is a password: it has quotes, or stands alone in its line.
+_PASSWORD = r"(?<![A-Za-z])(?:password|passwd|passphrase|secret)"
+_PASSWORDS_IN_FILE = (
+    _PASSWORD + r"[\"']?[ \t]+(?=[\"'][^\s])",
+    _PASSWORD + r"[\"']\s+value\s*=\s*",  # <add key="password" value="...">
+    r"(?:(?m:^)|\blogin[ \t]+\S{1,200})[^\w\n]{0,40}" + _PASSWORD + r"[ \t]+(?=\S+[ \t]*(?m:$))",
+)
 # What a file may set without giving away a secret: a switch, a variable or a command.
 _HARMLESS = (
     r"(?![\"']?(?:true|false|yes|no|on|off|null|none"
@@ -135,7 +142,7 @@ QUOTED = r"\\\"[^\"]*\"|\"(?:\\.|[^\"\\])*\"|'[^']*'"
 JOINED = r"(?![\"'][\s,;)\]}])" + f"(?:{QUOTED})"
 VALUE = (
     rf"(?:{QUOTED})(?:{QUOTED}|[^\s\"',}}])*"
-    r"|\$\([^()\n]{1,500}\)|`[^`\n]{1,500}`"
+    r"|\$\([^()\n]{1,500}\)[^\s\"']*|`[^`\n]{1,500}`[^\s\"']*"
     rf"|[^\s\"'](?:\\ |[^\s\"']|{JOINED})*"
     r"|[\"'][^\s\"']+"  # The closing quote is missing.
 )
@@ -145,14 +152,15 @@ _after_prefix = re.compile(
     f"({'|'.join([*_OPTIONS, *_SETTINGS, *_OTHERS, _BARE_NAME])})(?:{VALUE})", re.IGNORECASE
 )
 _after_prefix_in_file = re.compile(
-    f"(?:(?:{'|'.join(_SETTINGS)}){_HARMLESS}"
+    f"(?:(?:{'|'.join([*_SETTINGS, *_PASSWORDS_IN_FILE])}){_HARMLESS}"
     f"|{'|'.join([*_OPTIONS, *_OTHERS, _BARE_NAME_IN_FILE])})"
     f"(?:{VALUE})",
     re.IGNORECASE,
 )
 # max_tokens = 4096
 _token_count = re.compile(
-    r"tokens?(?:[_-]\w{1,64})?[\"']?\s*[=:]\s*[\"']?\d+(?![\w:.-])", re.IGNORECASE
+    r"(?:tokens|token[_-](?:limit|count|budget))[\"']?\s*[=:]\s*[\"']?\d+(?=[\"']?(?:[\s,;)\]}]|$))",
+    re.IGNORECASE,
 )
 # '--password=two words' or '-ptwo words'
 _cookies = re.compile(r"(\bcookie:\s*)[^\"'\n]+", re.IGNORECASE)
@@ -162,7 +170,9 @@ _piped = re.compile(
 )
 _quoted_option = re.compile(rf"('--?[\w-]{{0,64}}{SECRET_NAME}=|'-p)[^']*", re.IGNORECASE)
 
-_secret_option = re.compile(rf"--?[\w-]{{0,64}}{SECRET_NAME}", re.IGNORECASE)
+_secret_name = re.compile(
+    rf"-{{0,2}}[\w-]{{0,64}}(?:{SECRET_NAME}|(?<!\bby)(?<!\bcom)(?:pass|pwd))", re.IGNORECASE
+)
 
 
 def is_secret_file(path: Path, content: bytes) -> bool:
@@ -198,10 +208,10 @@ def redact_arguments(arguments: list[str]) -> str:
     safe: list[str] = []
     is_secret = False
     for argument in arguments:
-        name, equals, _ = argument.partition("=")
-        is_option = bool(_secret_option.fullmatch(name))
-        safe.append("***" if is_secret else f"{name}=***" if is_option and equals else argument)
-        is_secret = is_option and not equals
+        name, sign, _ = re.split("([=:]|$)", argument, maxsplit=1)  # Also "X-Api-Key: value".
+        is_named = bool(_secret_name.fullmatch(name))
+        safe.append("***" if is_secret else f"{name}{sign}***" if is_named and sign else argument)
+        is_secret = is_named and not sign and name.startswith("-")
     # Programs that rename themselves leave empty arguments behind.
     while safe and not safe[-1]:
         safe.pop()
