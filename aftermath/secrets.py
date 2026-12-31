@@ -36,6 +36,9 @@ SECRET_VALUES = (
     r"\bAIza[\w-]{30,}",  # Google
     r"\beyJ[\w-]{10,}\.[\w-]+\.[\w-]*",  # JSON Web Token
     r"\bAGE-SECRET-KEY-\w+",  # age
+    r"\bhf_[A-Za-z0-9]{20,}",  # Hugging Face
+    r"\bpypi-[A-Za-z0-9_-]{20,}",  # PyPI
+    r"\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}",  # SendGrid
     r"-----BEGIN [A-Z ]{0,30}PRIVATE KEY",
     r"(?<=://)[^/\s:@]{0,200}:[^/\s@]+(?=@)",  # https://<user:password>@host
 )

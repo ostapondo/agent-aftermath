@@ -17,6 +17,9 @@ TOKENS = [
     "eyJ" + "a" * 20 + ".abc.def",
     "AIza" + "a" * 35,
     "AGE-SECRET-KEY-1" + "A" * 20,
+    "hf_" + "a" * 24,
+    "pypi-" + "A" * 24,
+    "SG." + "a" * 22 + "." + "b" * 43,
 ]
 
 
