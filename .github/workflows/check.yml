@@ -1,5 +1,11 @@
 name: check
-on: [push, pull_request]
+on:
+  push:
+    # Other branches are checked once, through their pull request.
+    branches: [main]
+    paths-ignore: ["**.md", LICENSE, ".github/ISSUE_TEMPLATE/**"]
+  pull_request:
+    paths-ignore: ["**.md", LICENSE, ".github/ISSUE_TEMPLATE/**"]
 permissions:
   contents: read
 jobs:
