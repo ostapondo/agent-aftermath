@@ -210,6 +210,20 @@ def test_outer_session_answers_for_the_inner_one(
     assert "~/.zshrc" in result.output
 
 
+def test_agent_can_name_the_outer_session(
+    home: Path, store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    environment_file = home / "environment"
+    hooks.on_session_start(store.session("first"), store)
+    hooks.on_session_start(store.session("second"), store, "first")
+    monkeypatch.setenv("CLAUDE_ENV_FILE", str(environment_file))
+    hooks.on_session_start(store.session("third"), store, "second")
+
+    assert store.session("third").is_inside("first")
+    # Processes of the inner session belong to the outer ones too.
+    assert environment_file.read_text() == "export AFTERMATH_SESSION=first/second/third\n"
+
+
 def test_later_work_of_an_inner_session_is_news(
     home: Path, settings: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

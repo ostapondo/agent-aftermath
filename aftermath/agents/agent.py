@@ -30,6 +30,8 @@ class Event(NamedTuple):
     tool_input: Any = None
     # The agent is still busy with our previous request.
     already_asked: bool = False
+    # The session that started this one and answers for it, such as that of a subagent's parent.
+    outer_session_id: str | None = None
 
 
 def read_event(payload: dict[str, Any]) -> Event | None:
