@@ -50,6 +50,7 @@ New sessions of these agents now check themselves after every task:
 | Antigravity CLI | not yet | The Antigravity app and IDE use the same hooks |
 | Kimi Code | not yet | |
 | Goose | not yet | |
+| Kiro CLI | not yet | Kiro IDE uses the same hooks; sessions with `--v2` have none |
 
 **Another agent, or no hooks?** Run it through `aftermath`:
 
