@@ -115,6 +115,22 @@ def test_home_folder_in_the_variable_is_expanded(
     assert CODEX.current_folder() == home / "moved"
 
 
+def test_variable_may_name_the_folder_around_the_settings(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent = replace(CLAUDE_CODE, folder_variable="X_HOME", folder_in_variable=".x")
+    monkeypatch.setenv("X_HOME", str(home / "moved"))
+
+    assert agent.current_folder() == home / "moved/.x"
+
+
+def test_folder_proves_nothing_when_a_program_is_needed(home: Path) -> None:
+    (home / ".claude").mkdir()
+
+    assert replace(CLAUDE_CODE, program="npm").is_installed()
+    assert not replace(CLAUDE_CODE, program="no-such-program").is_installed()
+
+
 def test_unknown_event_is_ignored() -> None:
     result = subprocess.run(
         shlex.split(f"{shlex.quote(sys.executable)} -EP -m aftermath.hooks"),
