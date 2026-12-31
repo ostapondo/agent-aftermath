@@ -41,12 +41,18 @@ SECRET_VALUES = (
     r"\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}",  # SendGrid
     r"-----BEGIN [A-Z ]{0,30}PRIVATE KEY",
     # https://<user:password>@host, but not https://host:8080/@scope
-    r"(?<=://)[^/\s:@]{0,200}:(?!\d{1,5}[/?#])[^\s\"']{0,500}(?=@)",
+    r"(?<=://)[^/\s:@]{0,200}:(?!/|\d{1,5}[/?#])(?:[^/\s]*|[^\s\"']{0,100})(?=@)",
 )
 
 SECRET_NAME = (
     r"(?:(?:api|access|private)[_-]?key|secret|token|password|passwd|passphrase)[\w-]{0,64}"
 )
+
+
+def _option_of(program: str, option: str) -> str:
+    """Match a command up to an option with a secret. Going word by word keeps this fast."""
+    return rf"\b{program}(?:[ \t]+(?!{option})[^\s|;&]+){{0,20}}+[ \t]+{option}"
+
 
 # What comes right before a secret.
 SECRET_PREFIXES = (
@@ -59,14 +65,14 @@ SECRET_PREFIXES = (
     r"authorization[\"']?\s*[=:]\s*[\"']?(?:\w+\s+)?",  # Authorization: Basic
     r"\bbearer\s+(?=[^\s\d]{0,200}\d)",  # A token has digits, unlike the word after "bearer".
     r"\b_auth[\"']?(?:\s*[=:]\s*|\s+)",  # npm config set _auth
-    r"\bcurl\s(?:[^\n|;&]{0,200}?\s)?(?:-b\s*|--cookie[\s=])(?=[^\s=]{1,200}=)",
-    r"\bhttps?\s(?:[^\n|;&]{0,200}?\s)?(?:-a\s*|--auth[\s=])(?=[^\s:]{1,200}:)",  # HTTPie
+    _option_of("curl", r"(?:-b\s*|--cookie[\s=])(?=[^\s=]{1,200}=)"),
+    _option_of("https?", r"(?:-a\s*|--auth[\s=])(?=[^\s:]{1,200}:)"),  # HTTPie
     # curl -u user:password, but not docker run -u 1000:1000
     r"\s(?:-[a-z]{0,5}u\s{0,8}|--(?:proxy-)?user[\s=])(?=[^\s:=]{1,200}:)(?!\d+:\d+(?:\s|$))",
-    r"\b(?:mysql|mariadb)\w*\s(?:[^\n|;&]{0,200}?\s)?-p(?=\S)",  # mysql -ppassword
+    _option_of(r"(?:mysql|mariadb)\w*+", r"-p(?=\S)"),  # mysql -ppassword
     r"\bsshpass\s+-p\s*",
-    r"\blogin\s(?:[^\n|;&]{0,200}?\s)?-p\s*",  # docker login -p password
-    r"\bredis-cli\s(?:[^\n|;&]{0,200}?\s)?-a\s+",
+    _option_of("login", r"-p\s*"),  # docker login -p password
+    _option_of("redis-cli", r"-a\s+"),
 )
 QUOTED = r"\\\"[^\"]*\"|\"(?:\\.|[^\"\\])*\"|'[^']*'"
 # The shell joins quoted pieces: 'it'"'"'s' is one value.
@@ -83,7 +89,7 @@ _after_prefix = re.compile(f"({'|'.join(SECRET_PREFIXES)})(?:{VALUE})", re.IGNOR
 # '--password=two words' or '-ptwo words'
 _cookies = re.compile(r"(\bcookie:\s*)[^\"'\n]+", re.IGNORECASE)
 _piped = re.compile(
-    r"(\b(?:echo|printf)\s)[^\n|]{1,500}(?=\|[^\n|]{0,200}--(?:password-stdin|with-token))"
+    r"(\b(?:echo|printf)\s)[^\n|]{1,200}+(?=\|[^\n|]{0,200}--(?:password-stdin|with-token))"
 )
 _quoted_option = re.compile(rf"('--?[\w-]{{0,64}}{SECRET_NAME}=|'-p)[^']*", re.IGNORECASE)
 

@@ -68,7 +68,8 @@ def test_known_tokens_are_removed(token: str) -> None:
         ("mysql --port=3306 -phunter2 db", "mysql --port=3306 -p*** db"),
         ("mariadb -u root -phunter2 db", "mariadb -u root -p*** db"),
         ("docker login --username my-p x -phunter2", "docker login --username my-p x -p***"),
-        ("redis-cli -h my-a host -a hunter2", "redis-cli -h my-a host -a ***"),
+        ("redis-cli -h my-a -p 6379 -a hunter2", "redis-cli -h my-a -p 6379 -a ***"),
+        ("curl -A agent -b cookies.txt -b a=hunter2 x", "curl -A agent -b cookies.txt -b *** x"),
         ("PASSWORD=$'hunter2' x", "PASSWORD=*** x"),
         ('PASSWORD=ab"hunter2" x', "PASSWORD=*** x"),
         ("PASSWORD=a\\ hunter2 x", "PASSWORD=*** x"),
@@ -163,8 +164,8 @@ def test_secret_files_are_recognised_by_their_place(home: Path) -> None:
     ],
 )
 def test_long_lines_are_fast(piece: str) -> None:
-    started = time.monotonic()
+    started = time.process_time()  # Other tests at the same time do not count.
 
     redact(piece * (200_000 // len(piece)))
 
-    assert time.monotonic() - started < 2
+    assert time.process_time() - started < 2
