@@ -5,6 +5,7 @@ from aftermath.agents.amp import AMP
 from aftermath.agents.antigravity_cli import ANTIGRAVITY_CLI
 from aftermath.agents.claude_code import CLAUDE_CODE
 from aftermath.agents.codex import CODEX
+from aftermath.agents.copilot_cli import COPILOT_CLI
 from aftermath.agents.factory_droid import FACTORY_DROID
 from aftermath.agents.gemini_cli import GEMINI_CLI
 from aftermath.agents.goose import GOOSE
@@ -27,5 +28,6 @@ AGENTS: dict[str, Agent] = {
         KIMI_CODE,
         GOOSE,
         KIRO_CLI,
+        COPILOT_CLI,
     )
 }
