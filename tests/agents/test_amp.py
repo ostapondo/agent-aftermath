@@ -91,3 +91,18 @@ def test_missing_python_does_not_disturb(monkeypatch: pytest.MonkeyPatch) -> Non
 
     steps = (START, tool("shell_command", {"command": "true"}), END)
     assert play(AMP, *steps) == [{}, None, None]
+
+
+@needs_javascript
+def test_agent_is_never_asked_twice_in_a_row(home: Path) -> None:
+    hook_settings.install(AMP)
+    first, second = (
+        tool("shell_command", {"command": "true"}, changes=str(home / name))
+        for name in (".zshrc", ".profile")
+    )
+
+    *_, asked, _, silent, later = play(AMP, START, first, END, second, END, END)
+
+    assert "~/.zshrc" in asked["userMessage"]
+    assert silent is None
+    assert "~/.profile" in later["userMessage"]

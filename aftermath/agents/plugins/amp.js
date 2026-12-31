@@ -46,7 +46,7 @@ export default function (amp) {
     "agent.end",
     quietly(async ({ thread, status }) => {
       if (status !== "done") return; // Stopped by the user or an error.
-      const request = await report("Stop", thread.id, folder());
+      const request = await requestAtStop(thread.id, folder());
       if (request) return { action: "continue", userMessage: request };
     }),
   );

@@ -131,3 +131,17 @@ def test_plugin_starts_the_command_without_a_shell(monkeypatch: pytest.MonkeyPat
 
     command = r'["/my \"folder\"/python", "-EP", "-m", "aftermath.hooks", "opencode"]'
     assert f"const COMMAND = {command};" in OPENCODE.hooks_path().read_text()
+
+
+@needs_javascript
+def test_agent_is_never_asked_twice_in_a_row(home: Path) -> None:
+    hook_settings.install(OPENCODE)
+    first, second = (
+        tool("shell", {"command": "true"}, changes=str(home / name))
+        for name in (".zshrc", ".profile")
+    )
+
+    assert len(play(OPENCODE, PROMPT, first, IDLE, second, IDLE)) == 1
+    [message] = play(OPENCODE, IDLE)
+
+    assert "~/.profile" in message["text"]

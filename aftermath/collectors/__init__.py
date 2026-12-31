@@ -3,6 +3,7 @@
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 from aftermath.collectors import (
     autostart,
@@ -73,7 +74,10 @@ def take_snapshot(store: Store, session_id: str, before: Snapshot | None = None)
 
 
 def _collect_worktrees(snapshot: Snapshot, before: Snapshot | None) -> dict[str, Item]:
-    snapshot.repository = before.repository if before else worktrees.find_repository()
+    snapshot.folder = before.folder if before else str(Path.cwd())
+    snapshot.repository = before.repository if before else None
+    if snapshot.repository is None and snapshot.folder:
+        snapshot.repository = worktrees.find_repository(snapshot.folder)
     if snapshot.repository is None:
         return {}
     return worktrees.collect(

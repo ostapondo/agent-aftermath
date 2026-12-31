@@ -25,6 +25,16 @@ const report = quietly(async (event, session, folder, tool = {}) => {
   return output ? JSON.parse(output).reason : undefined;
 });
 
+const asked = new Set();
+
+/** Ask aftermath about the end of a task, but never twice in a row, so that no loop can start. */
+async function requestAtStop(session, folder) {
+  const stop_hook_active = asked.delete(session);
+  const request = await report("Stop", session, folder, { stop_hook_active });
+  if (request) asked.add(session);
+  return request;
+}
+
 const started = new Map();
 
 /** Remember the state before the first tool runs. Later calls wait for the same snapshot. */

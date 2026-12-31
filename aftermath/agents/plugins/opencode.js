@@ -47,7 +47,7 @@ async function setup(ctx) {
       // Sub-agents still use what they made. This runs again when they are done.
       if (background.some((work) => work.kind === "subagent" && work.sessionID === sessionID)) return;
       const session = await ctx.session.get({ sessionID });
-      const request = await report("Stop", sessionID, session.location.directory);
+      const request = await requestAtStop(sessionID, session.location.directory);
       const description = "aftermath found something left behind";
       if (request) await ctx.session.synthetic({ sessionID, text: request, description });
     }),
