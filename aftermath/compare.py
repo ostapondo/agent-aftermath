@@ -65,6 +65,6 @@ def _evidence(source: str, name: str, actions: Sequence[str]) -> str | None:
         name = Path(name).name
         actions = [action for action in actions if "worktree" in action]
     # "~/.zshrc" may also be written as "$HOME/.zshrc" or "/Users/me/.zshrc".
-    pattern = re.compile(rf"(?<![\w@.-]){re.escape(name.removeprefix('~/'))}(?![\w-])")
+    pattern = re.compile(rf"(?<![\w@.-]){re.escape(name.removeprefix('~/'))}(?!\.?[\w-])")
     home = str(Path.home())
     return next((a for a in reversed(actions) if pattern.search(a.replace(home, "~"))), None)

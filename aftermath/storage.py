@@ -7,6 +7,7 @@ import re
 import secrets
 import tempfile
 import time
+from contextlib import suppress
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
@@ -21,7 +22,10 @@ SESSION_VARIABLE = "AFTERMATH_SESSION"
 
 def write_atomic(path: Path, content: bytes, mode: int = 0o600) -> None:
     """Replace a file in one step, so that a crash never leaves it half-written."""
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    # mkdir(parents=True) would leave the upper folders open to other users.
+    for folder in reversed([path.parent, *path.parent.parents]):
+        if not folder.exists():
+            folder.mkdir(mode=0o700, exist_ok=True)
     descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=".aftermath-")
     try:
         with os.fdopen(descriptor, "wb") as file:
@@ -51,7 +55,10 @@ class Session:
 
     def load(self, name: str) -> Any:
         path = self.folder / f"{name}.json"
-        return json.loads(path.read_text()) if path.exists() else None
+        try:
+            return json.loads(path.read_text()) if path.exists() else None
+        except ValueError as error:
+            raise ValueError(f"session {self.id} is damaged: cannot read {path.name}") from error
 
     def save_snapshot(self, name: Literal["before", "after"], snapshot: Snapshot) -> None:
         self.save(name, asdict(snapshot))
@@ -71,8 +78,14 @@ class Session:
         path = self.folder / "actions.jsonl"
         if not path.exists():
             return []
-        lines = [json.loads(line) for line in path.read_text().splitlines()]
-        return [action for moment, action in lines if moment >= since]
+        actions = []
+        for line in path.read_text().splitlines():
+            # A full disk or a crash may leave a half-written line.
+            with suppress(ValueError):
+                moment, action = json.loads(line)
+                if moment >= since:
+                    actions.append(action)
+        return actions
 
     def is_inside(self, session_id: str) -> bool:
         """Tell whether this session was started from within another one."""

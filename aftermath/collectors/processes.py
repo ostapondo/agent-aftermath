@@ -1,6 +1,5 @@
 """Track processes that the agent started or that listen on a port."""
 
-import getpass
 import shlex
 from collections.abc import Collection
 
@@ -18,16 +17,17 @@ def collect(session_id: str, outer_ids: Collection[str] = ()) -> dict[str, Item]
     """List processes. Outer ids name the sessions that this one was started in."""
     this_process = psutil.Process()
     own_family = {this_process.pid, *(parent.pid for parent in this_process.parents())}
-    helpers = _agent_helpers(this_process, session_id)
-    user = getpass.getuser()
+    agent = _running_agent(this_process, session_id)
+    user = this_process.username()  # Unlike $USER, it cannot be wrong.
     items = {}
     for process in psutil.process_iter(["username"]):
         if process.info["username"] != user or process.pid in own_family:
             continue
         try:
             item = _describe(process, session_id, outer_ids)
-            # A helper with an open port may be a server that the agent forgot to stop.
-            if item and (item["ports"] or process.pid not in helpers):
+            # What a running agent started, such as an MCP server, ends together with it. But with
+            # an open port it may be a server that the agent forgot to stop.
+            if item and (item["ports"] or agent not in process.parents()):
                 # The start time tells apart two processes that got the same id.
                 items[f"{process.pid}@{int(process.create_time())}"] = item
         except _UNREADABLE:
@@ -35,16 +35,10 @@ def collect(session_id: str, outer_ids: Collection[str] = ()) -> dict[str, Item]
     return items
 
 
-def _agent_helpers(this_process: psutil.Process, session_id: str) -> set[int]:
-    """Return processes that belong to a still running agent, such as its MCP servers.
-
-    They end together with the agent, so they are not leftovers yet.
-    """
+def _running_agent(this_process: psutil.Process, session_id: str) -> psutil.Process:
+    """Return the agent that we run in, or this process, which also starts programs."""
     marked = [parent for parent in this_process.parents() if session_id in _sessions_of(parent)]
-    if not marked:
-        return set()
-    agent = marked[-1]  # parents() goes from the nearest to the furthest.
-    return {child.pid for child in agent.children(recursive=True)}
+    return marked[-1] if marked else this_process  # From the nearest to the furthest.
 
 
 def _describe(process: psutil.Process, session_id: str, outer_ids: Collection[str]) -> Item | None:

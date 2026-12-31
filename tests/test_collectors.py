@@ -1,4 +1,6 @@
+import hashlib
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -8,6 +10,7 @@ import psutil
 import pytest
 
 from aftermath.collectors import files, processes, take_snapshot
+from aftermath.models import Item
 from aftermath.storage import Store
 
 
@@ -54,15 +57,18 @@ def test_files_behind_a_folder_link_are_tracked(home: Path, store: Store) -> Non
 
     items = files.collect(store)
 
-    assert "~/.config/nvim" in items
+    assert items["~/.config/nvim"] == {"link": str(home / "dotfiles")}
+    assert "~/.config/nvim/loop" in items
+    assert "~/.config/nvim/loop/init.lua" not in items
     assert "sha256" in items["~/.config/nvim/init.lua"]
 
 
 def test_stored_data_is_private(home: Path, store: Store) -> None:
     (home / ".zshrc").write_text("x")
     files.collect(store)
+    store.session("x").save("before", {})
 
-    for path in store.root.rglob("*"):
+    for path in (store.root, *store.root.rglob("*")):
         assert path.stat().st_mode & 0o077 == 0, path
 
 
@@ -75,15 +81,19 @@ def test_packages_are_listed(home: Path, store: Store) -> None:
         '{"path": "/pnpm/global/v11", "private": true, "dependencies": {'
         '"@demo/two": {"from": "@demo/two", "version": "2.0.0", "path": "..."}}}]'
     )
-    (home / "fake/uv").write_text("ruff v0.9.0\n- ruff\n")
+    (home / "fake/brew--cask").write_text("firefox 130.0 131.0\n")
+    (home / "fake/pipx").write_text("black 25.1.0\n")
+    (home / "fake/uv").write_text("ruff v0.9.0\n- ruff\n- two words\n\n")
     (home / "fake/cargo").write_text(
         "demo-tools v1.2.0-rc.1 (/tmp/demo tools):\n    demo\n    second\n"
-        "ripgrep v14.1.0:\n    rg\n"
+        "\nripgrep v14.1.0:\n    rg\n"
     )
 
     sources = take_snapshot(store, "test").sources
 
     assert sources["brew"] == {"ripgrep": {"version": "14.1.0"}}
+    assert sources["brew cask"] == {"firefox": {"version": "130.0 131.0"}}
+    assert sources["pipx"] == {"black": {"version": "25.1.0"}}
     assert sources["npm"] == {"eslint": {"version": "9.0.0"}}
     assert sources["pnpm"] == {
         "demo-one": {"version": "1.2.3"},
@@ -132,8 +142,9 @@ def test_broken_source_is_reported_not_treated_as_empty(home: Path, store: Store
     assert "npm" not in snapshot.sources
 
 
-def test_npm_error_is_not_an_empty_list(home: Path, store: Store) -> None:
-    (home / "fake/npm").write_text('{"error": {"code": "EACCES"}}')
+@pytest.mark.parametrize("output", ['{"error": {"code": "EACCES"}}', "null", "1"])
+def test_npm_error_is_not_an_empty_list(home: Path, store: Store, output: str) -> None:
+    (home / "fake/npm").write_text(output)
 
     assert "npm" in take_snapshot(store, "test").unavailable
 
@@ -147,7 +158,10 @@ def wait_for_port(process: subprocess.Popen[bytes]) -> None:
     raise TimeoutError("the test server did not start")
 
 
-def test_process_belongs_only_to_the_session_that_started_it() -> None:
+def test_process_belongs_only_to_the_session_that_started_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("LOGNAME", "somebody-else")  # As after `sudo` or in a container.
     server = subprocess.Popen(
         [sys.executable, "-m", "http.server", "0", "--bind", "127.0.0.1"],
         env={**os.environ, "AFTERMATH_SESSION": "outer/mine"},
@@ -217,3 +231,155 @@ def test_codex_folder_behind_a_link_is_listed_once(
     monkeypatch.setenv("CODEX_HOME", str(home / "link"))
 
     assert list(take_snapshot(store, "test").sources["files"]) == ["~/.codex/AGENTS.md"]
+
+
+def test_our_own_programs_are_no_leftovers() -> None:
+    # The same as a package manager that is asked for its list at this moment.
+    child = subprocess.Popen(
+        [sys.executable, "-c", "import time; print(flush=True); time.sleep(60)"],
+        env={**os.environ, "AFTERMATH_SESSION": "mine"},
+        stdout=subprocess.PIPE,
+    )
+    try:
+        assert child.stdout
+        child.stdout.readline()
+        found = {item["pid"] for item in processes.collect("mine").values()}
+    finally:
+        child.kill()
+        child.communicate()
+
+    assert child.pid not in found
+
+
+def test_autostart_is_tracked(home: Path, store: Store) -> None:
+    agent = home / "Library/LaunchAgents/com.example.plist"
+    agent.parent.mkdir(parents=True)
+    agent.write_text("<plist/>")
+    assert list(take_snapshot(store, "test").sources["autostart"]) == [
+        "~/Library/LaunchAgents/com.example.plist"
+    ]
+
+    (home / "fake/crontab").write_text("@daily echo API_KEY=hunter2")
+    first = take_snapshot(store, "test").sources["autostart"]["crontab"]
+    (home / "fake/crontab").write_text("@hourly echo API_KEY=hunter2")
+    second = take_snapshot(store, "test").sources["autostart"]["crontab"]
+
+    # Only a hash is kept, because cron jobs may contain secrets.
+    assert first.keys() == {"sha256"}
+    assert first != second
+
+
+def test_unreadable_crontab_is_reported(home: Path, store: Store) -> None:
+    (home / "fake/crontab-error").write_text("you are not allowed to use crontab")
+
+    snapshot = take_snapshot(store, "test")
+
+    assert "autostart" not in snapshot.sources
+    assert snapshot.unavailable["autostart"] == (
+        "crontab failed: you are not allowed to use crontab"
+    )
+
+
+def test_too_many_files_are_reported(
+    home: Path, store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(files, "_MAX_FILES", 2)
+    (home / ".config").mkdir()
+    for name in "ab":
+        (home / ".config" / name).write_text("x")
+    assert len(files.collect(store)) == 2
+
+    (home / ".config/c").write_text("x")
+
+    assert "more than 2 files" in take_snapshot(store, "test").unavailable["files"]
+
+
+def test_process_without_a_port_is_a_leftover() -> None:
+    session_id = f"gone-{os.getpid()}"  # Tests of another copy may run at the same time.
+    # The shell ends at once, so the process loses its connection to us, as after a real agent.
+    script = f"{sys.executable} -c 'import time; time.sleep(60)' >/dev/null 2>&1 & echo $!"
+    marked = {**os.environ, "AFTERMATH_SESSION": session_id}
+    pid = int(subprocess.run(["sh", "-c", script], env=marked, capture_output=True).stdout)
+    found: list[tuple[str, Item]] = []
+    deadline = time.monotonic() + 10
+    try:
+        while not found and time.monotonic() < deadline:
+            # Other tests may run servers at the same time.
+            items = processes.collect(session_id).items()
+            found = [(key, item) for key, item in items if item["from_agent"]]
+        [(key, item)] = found
+        assert key == f"{pid}@{int(psutil.Process(pid).create_time())}"
+        assert item["pid"] == pid
+        assert item["ports"] == []
+    finally:
+        os.kill(pid, signal.SIGKILL)
+
+
+def test_helper_of_a_running_agent_is_no_leftover() -> None:
+    # The agent is a Python program, because macOS hides the environment of its own shell.
+    session_id = f"running-{os.getpid()}"
+    agent = f"""
+import subprocess, sys
+helper = subprocess.Popen(
+    [sys.executable, "-c", "import time; print(flush=True); time.sleep(60)"],
+    stdout=subprocess.PIPE,
+)
+helper.stdout.readline()
+check = '''
+from aftermath.collectors import processes
+print([item["pid"] for item in processes.collect("{session_id}").values() if item["from_agent"]])
+'''
+subprocess.run([sys.executable, "-c", check])
+helper.kill()
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", agent],
+        env={**os.environ, "AFTERMATH_SESSION": session_id},
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.stdout == "[]\n", result.stderr
+
+
+def test_npm_warning_does_not_hide_the_packages(home: Path, store: Store) -> None:
+    (home / "fake/npm-warning").touch()
+    (home / "fake/npm").write_text('{"error": {}, "dependencies": {"eslint": {"version": "9"}}}')
+
+    assert take_snapshot(store, "test").sources["npm"] == {"eslint": {"version": "9"}}
+
+
+def test_large_file_is_tracked_without_a_copy(home: Path, store: Store) -> None:
+    (home / ".zshrc").write_bytes(b"x" * 1_000_001)
+
+    item = files.collect(store)["~/.zshrc"]
+
+    assert item["sha256"] == hashlib.sha256(b"x" * 1_000_001).hexdigest()
+    assert not item["backup"]
+
+
+def test_unreadable_file_is_not_a_missing_one(home: Path, store: Store) -> None:
+    (home / ".zshrc").symlink_to(".zshrc")  # A link to itself.
+    (home / ".bashrc").symlink_to("nowhere")
+
+    items = files.collect(store)
+
+    assert "unreadable" in items["~/.zshrc"]
+    assert items["~/.bashrc"] == {"link": "nowhere"}
+
+
+def test_processes_are_searched_in_the_outer_sessions_too(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    searched = []
+
+    def collect(session_id: str, outer_ids: list[str]) -> dict[str, Item]:
+        searched.append((session_id, outer_ids))
+        return {}
+
+    monkeypatch.setattr(processes, "collect", collect)
+    store.session("inner").save("nested", ["outer", "inner"])
+
+    take_snapshot(store, "inner")
+
+    assert searched == [("inner", ["outer", "inner"])]

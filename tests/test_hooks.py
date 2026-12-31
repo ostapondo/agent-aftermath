@@ -94,6 +94,15 @@ def test_broken_settings_are_left_alone(settings: Path, content: str) -> None:
     assert settings.read_text() == content
 
 
+def test_settings_without_our_hooks_are_not_rewritten(settings: Path) -> None:
+    settings.parent.mkdir()
+    settings.write_text('{"model":"opus"}')
+
+    hook_settings.remove(settings)
+
+    assert settings.read_text() == '{"model":"opus"}'
+
+
 def test_project_files_are_never_imported(
     settings: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -126,6 +135,9 @@ def test_agent_is_not_asked_about_the_work_of_another_agent(home: Path, settings
 
     assert send(settings, "Stop", "second") == ""
     assert "~/.zshrc" in send(settings, "Stop", "first")
+    # What both of them changed concerns both.
+    send(settings, "PostToolUse", "second", tool_input={"command": "echo y > ~/.zshrc"})
+    assert "~/.zshrc" in send(settings, "Stop", "second")
 
 
 def test_diff_is_current_while_the_agent_still_works(home: Path, settings: Path) -> None:
@@ -418,3 +430,42 @@ def test_known_package_is_no_news_after_its_source_was_broken(home: Path, settin
     send(settings, "PostToolUse", tool_input={"command": "eslint ."})
 
     assert send(settings, "Stop") == ""
+
+
+def test_settings_keep_their_permissions_and_letters(settings: Path) -> None:
+    settings.parent.mkdir()
+    settings.write_text('{"name": "Їжак"}')
+    settings.chmod(0o644)
+
+    hook_settings.install(settings)
+
+    assert settings.stat().st_mode & 0o777 == 0o644
+    assert '\n  "name": "Їжак"' in settings.read_text()
+
+
+def test_resumed_session_keeps_its_starting_point(home: Path, settings: Path) -> None:
+    hook_settings.install(settings)
+    send(settings, "SessionStart")
+    (home / ".zshrc").write_text("x")
+    send(settings, "SessionStart")
+
+    assert "~/.zshrc" in send(settings, "Stop")
+
+
+def test_only_useful_actions_of_known_sessions_are_logged(home: Path, settings: Path) -> None:
+    hook_settings.install(settings)
+    send(settings, "PostToolUse", tool_input={"command": "true"})
+    assert not (Store().root / "sessions").exists()
+
+    send(settings, "SessionStart")
+    for tool_input in (
+        {"content": f"{home}/.zshrc"},
+        {"command": 5, "path": 5},
+        {"path": "~no-such-user/x"},
+        {},
+    ):
+        send(settings, "PostToolUse", tool_input=tool_input)
+    assert Store().session("abc-123").actions() == []
+
+    send(settings, "PostToolUseFailure", tool_input={"command": "make"})
+    assert Store().session("abc-123").actions() == ["make"]
