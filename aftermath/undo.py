@@ -23,6 +23,10 @@ def is_file(change: Change) -> bool:
     return change.source in ("files", "autostart") and change.name != "crontab"
 
 
+def is_restored(change: Change) -> bool:
+    return change.before is not None and files.describe(_path(change)) == change.before
+
+
 def obstacle(change: Change) -> str | None:
     """Return why this file cannot be undone safely, or None if it can."""
     path = _path(change)
@@ -38,6 +42,8 @@ def obstacle(change: Change) -> str | None:
         return "it is behind a folder link, which may lead somewhere else now"
     if change.before is None:
         return None
+    if path.is_dir():
+        return "a folder is in its place"
     if "sha256" not in change.before:
         return "it was a link without a file behind it"
     if not change.before.get("backup"):
@@ -56,16 +62,16 @@ def undo(change: Change, store: Store, session: Session) -> None:
     trash = (
         session.folder / "trash" / str(time.time_ns()) / change.name.removeprefix("~").lstrip("/")
     )
+    content = store.backup(change.before["sha256"]) if change.before else b""
     trash.parent.mkdir(parents=True, mode=0o700)
     if change.before is None:
         shutil.move(path, trash)
     else:
-        if change.after is not None:
+        if path.exists():  # The target of a link may be missing.
             shutil.copy2(path, trash)
-        content = store.backup(change.before["sha256"])
         # resolve() keeps a symbolic link in place and writes to the file it points to.
         write_atomic(path.resolve(), content, change.before["mode"])
-    _forget(change, session)
+    forget(change, session)
 
 
 def command_for(change: Change) -> str | None:
@@ -90,7 +96,7 @@ def _path(change: Change) -> Path:
     return Path(change.name).expanduser()
 
 
-def _forget(change: Change, session: Session) -> None:
+def forget(change: Change, session: Session) -> None:
     """Update the saved end state, so that later reports no longer show this change."""
     after = session.snapshot("after")
     if after is None or change.source not in after.sources:

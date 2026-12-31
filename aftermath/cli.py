@@ -231,6 +231,12 @@ def _run_agent(command: list[str], session_id: str) -> int:
 def _undo_file(change: Change, store: Store, session: Session, *, dry_run: bool, ask: bool) -> bool:
     """Return False if undoing the file failed."""
     name = report.printable(change.name)
+    if undo.is_restored(change):
+        # For example, through another link to the same file.
+        if not dry_run:
+            undo.forget(change, session)
+        console.print(f"Already restored: {name}", markup=False)
+        return True
     if reason := undo.obstacle(change):
         console.print(f"Skipped {name}: {reason}.", markup=False)
         return True
@@ -262,6 +268,8 @@ def _open(store: Store, session_id: str | None) -> tuple[Session, Snapshot]:
     try:
         session = store.session(session_id)
         before = session.snapshot("before")
+        for name in ("nested", "progress"):
+            session.load(name)
         session.snapshot("after")  # Find out now whether it is damaged.
     except ValueError as error:
         raise typer.BadParameter(str(error)) from error

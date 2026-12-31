@@ -332,3 +332,61 @@ def test_patch_shows_what_cannot_be_seen(home: Path) -> None:
 
     assert "~/.zshrc: only the ends of lines changed" in output
     assert r"+\x1b[2Jhidden" in output
+
+
+def test_undo_brings_back_the_missing_target_of_a_link(home: Path) -> None:
+    (home / "dot").mkdir()
+    (home / "dot/zshrc").write_text("old")
+    (home / ".zshrc").symlink_to(home / "dot/zshrc")
+    aftermath("run", "--", "sh", "-c", "rm -r ~/dot")
+
+    aftermath("undo", latest(), "--yes")
+
+    assert (home / ".zshrc").is_symlink()
+    assert (home / "dot/zshrc").read_text() == "old"
+
+
+def test_undo_through_one_name_is_enough_for_a_file_with_two(home: Path) -> None:
+    (home / ".config").mkdir()
+    (home / ".config/a").write_text("old")
+    (home / ".config/b").symlink_to("a")
+    aftermath("run", "--", "sh", "-c", "echo new > ~/.config/a")
+
+    assert "Already restored: ~/.config/b" in aftermath("undo", latest(), "--yes")
+    assert "~/.config" not in aftermath("diff")
+
+
+def test_undo_does_not_replace_a_folder(home: Path) -> None:
+    (home / ".zshrc").write_text("old")
+    aftermath("run", "--", "sh", "-c", "rm ~/.zshrc; mkdir ~/.zshrc")
+
+    assert "a folder is in its place" in aftermath("undo", latest(), "--yes")
+
+
+def test_undo_does_not_restore_a_damaged_copy(home: Path) -> None:
+    (home / ".zshrc").write_text("old")
+    aftermath("run", "--", "sh", "-c", "echo new > ~/.zshrc")
+    for backup in (Store().root / "backups").iterdir():
+        backup.write_bytes(b"")
+
+    assert "the stored copy is damaged" in aftermath("undo", latest(), "--yes", code=1)
+    assert (home / ".zshrc").read_text() == "new\n"
+
+
+@pytest.mark.parametrize("name", ["nested", "progress"])
+def test_damaged_part_of_a_session_stops_only_that_session(name: str) -> None:
+    aftermath("snap")
+    damaged = latest()
+    (Store().session(damaged).folder / f"{name}.json").write_text("{")
+    aftermath("snap")
+
+    assert "Clean" in aftermath("check")
+    assert "is damaged" in " ".join(aftermath("check", damaged, code=2).split())
+
+
+def test_session_of_a_newer_version_is_reported_not_a_crash() -> None:
+    aftermath("snap")
+    session = Store().sessions()[0]
+    session.save("before", {**session.load("before"), "invented_later": 1})
+
+    assert "is damaged" in " ".join(aftermath("check", session.id, code=2).split())
