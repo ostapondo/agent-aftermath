@@ -13,7 +13,7 @@ import pytest
 from typer.testing import CliRunner
 
 from aftermath import hook_settings, hooks
-from aftermath.agents import AGENTS, json_hooks
+from aftermath.agents import AGENTS
 from aftermath.agents.agent import Agent, Event, Moment
 from aftermath.agents.claude_code import CLAUDE_CODE
 from aftermath.agents.codex import CODEX
@@ -78,7 +78,7 @@ def test_id_fits_into_a_command(agent: Agent) -> None:
 
 
 @pytest.mark.parametrize(
-    "agent", [agent for agent in AGENTS.values() if agent.add_hooks is json_hooks.add]
+    "agent", [agent for agent in AGENTS.values() if agent.hooks_file.endswith(".json")]
 )
 def test_broken_hooks_file_is_not_overwritten(agent: Agent) -> None:
     path = agent.hooks_path()
@@ -179,8 +179,26 @@ def test_commands_of_the_first_agents_stay_the_same(agent: Agent) -> None:
     hook_settings.install(agent)
 
     [group] = json.loads(agent.hooks_path().read_text())["hooks"]["Stop"]
-    # Otherwise Codex would ask every user to approve the hooks again.
     assert group["hooks"][0]["command"] == f"{sys.executable} -EP -m aftermath.hooks"
+
+
+def test_hooks_of_codex_stay_the_same() -> None:
+    hook_settings.install(CODEX)
+
+    hook = {"type": "command", "command": f"{sys.executable} -EP -m aftermath.hooks"}
+    # Otherwise Codex would ask every user to approve the hooks again.
+    assert json.loads(CODEX.hooks_path().read_text())["hooks"] == {
+        "SessionStart": [{"hooks": [hook]}],
+        "PreToolUse": [{"hooks": [hook], "matcher": "^(Bash|apply_patch|mcp__.*)$"}],
+        "Stop": [{"hooks": [hook]}],
+    }
+
+
+def test_hooks_of_claude_code_have_enough_time_in_other_agents() -> None:
+    hook_settings.install(CLAUDE_CODE)
+
+    groups = json.loads(CLAUDE_CODE.hooks_path().read_text())["hooks"].values()
+    assert all(group["hooks"][0]["timeout"] == 600 for [group] in groups)
 
 
 @every_agent

@@ -10,6 +10,7 @@ from aftermath.agents.cursor import CURSOR
 from aftermath.agents.factory_droid import FACTORY_DROID
 from aftermath.agents.gemini_cli import GEMINI_CLI
 from aftermath.agents.goose import GOOSE
+from aftermath.agents.grok_build import GROK_BUILD
 from aftermath.agents.kimi_code import KIMI_CODE
 from aftermath.agents.kiro_cli import KIRO_CLI
 from aftermath.agents.opencode import OPENCODE
@@ -31,5 +32,6 @@ AGENTS: dict[str, Agent] = {
         KIRO_CLI,
         COPILOT_CLI,
         CURSOR,
+        GROK_BUILD,
     )
 }
