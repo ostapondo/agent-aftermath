@@ -59,7 +59,10 @@ def test_old_hooks_are_replaced_after_python_has_moved(
 
 @every_agent
 def test_hooks_file_is_watched(agent: Agent) -> None:
-    assert f"{agent.default_folder()}/{agent.hooks_file}" in watched()
+    path = agent.default_folder() / agent.hooks_file
+
+    # A folder may be watched as a whole.
+    assert any(path.is_relative_to(Path(name).expanduser()) for name in watched())
 
 
 @every_agent
