@@ -1,12 +1,12 @@
 """Add our hooks to the settings of Claude Code and Codex, and remove them again."""
 
 import json
-import os
 import shlex
 import sys
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from aftermath.collectors.files import codex_folder
 from aftermath.hooks import CLAUDE_EVENTS, CODEX_EVENTS
 from aftermath.storage import write_atomic
 
@@ -20,10 +20,9 @@ class Agent(NamedTuple):
 
 
 def supported_agents() -> list[Agent]:
-    codex_folder = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
     return [
         Agent("Claude Code", Path.home() / ".claude/settings.json", CLAUDE_EVENTS),
-        Agent("Codex", codex_folder / "hooks.json", CODEX_EVENTS),
+        Agent("Codex", codex_folder() / "hooks.json", CODEX_EVENTS),
     ]
 
 

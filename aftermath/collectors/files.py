@@ -25,16 +25,24 @@ WATCHED = (
     "~/.ssh/authorized_keys",
     "~/.claude/settings.json",
     "~/.claude/CLAUDE.md",
-    "~/.codex/config.toml",
-    "~/.codex/hooks.json",
-    "~/.codex/AGENTS.md",
     "~/.cursor/mcp.json",
     "~/.config",
     "~/.local/bin",
 )
+_CODEX_FILES = ("config.toml", "hooks.json", "AGENTS.md")
 _IGNORED_FOLDERS = {".git", "node_modules", "__pycache__", "cache", "Cache", "logs"}
 _MAX_BACKUP_BYTES = 1_000_000
 _MAX_FILES = 20_000
+
+
+def codex_folder() -> Path:
+    return Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").absolute()
+
+
+def watched(codex_folder: str | None) -> tuple[str, ...]:
+    default = str(Path.home() / ".codex")
+    folders = dict.fromkeys([default, codex_folder or default])
+    return (*WATCHED, *(f"{folder}/{name}" for folder in folders for name in _CODEX_FILES))
 
 
 def collect(store: Store, watched: tuple[str, ...] = WATCHED) -> dict[str, Item]:
@@ -117,4 +125,6 @@ def _is_folder(path: Path) -> bool:
 
 
 def _short_name(path: Path) -> str:
+    if not path.is_relative_to(Path.home()):
+        return str(path)
     return f"~/{path.relative_to(Path.home())}"

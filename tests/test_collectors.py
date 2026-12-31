@@ -151,3 +151,18 @@ def test_systemd_unit_is_tracked(home: Path, store: Store) -> None:
     unit.write_text("[Service]")
 
     assert "~/.config/systemd/user/sync.service" in files.collect(store)
+
+
+def test_custom_codex_folder_is_tracked(
+    tmp_path: Path, store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "codex"
+    folder.mkdir()
+    (folder / "config.toml").write_text("x")
+    monkeypatch.setenv("CODEX_HOME", str(folder))
+    before = take_snapshot(store, "test")
+    monkeypatch.delenv("CODEX_HOME")  # The check may run in another terminal.
+    after = take_snapshot(store, "test", before)
+
+    assert f"{folder}/config.toml" in before.sources["files"]
+    assert after.sources["files"] == before.sources["files"]

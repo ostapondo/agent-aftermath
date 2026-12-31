@@ -33,6 +33,8 @@ class Snapshot:
     unavailable: dict[str, str] = field(default_factory=dict)
     # The git folder of the project, if it has one.
     repository: str | None = None
+    # Codex may keep its settings outside ~/.codex.
+    codex_folder: str | None = None
 
 
 @dataclass(frozen=True)

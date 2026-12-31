@@ -12,11 +12,12 @@ from aftermath.storage import Store
 def take_snapshot(store: Store, session_id: str, before: Snapshot | None = None) -> Snapshot:
     """Read all sources at the same time; one that fails does not stop the others.
 
-    Pass the first snapshot of the session to look at the same repository again.
+    Pass the first snapshot of the session to look at the same places again.
     """
-    snapshot = Snapshot(created_at=time.time())
+    codex_folder = before.codex_folder if before else str(files.codex_folder())
+    snapshot = Snapshot(created_at=time.time(), codex_folder=codex_folder)
     sources: dict[str, Callable[[], dict[str, Item]]] = {
-        "files": lambda: files.collect(store),
+        "files": lambda: files.collect(store, files.watched(codex_folder)),
         "autostart": lambda: autostart.collect(store),
         "processes": lambda: processes.collect(
             session_id, outer_ids=store.session(session_id).load("nested") or ()
