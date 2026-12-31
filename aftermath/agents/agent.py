@@ -61,8 +61,9 @@ class Agent:
     folder_variable: str | None = None
     # Where the folder is if the variable names the one around it.
     folder_in_variable: str = ""
-    # Proves that the agent is installed if its folder does not.
+    # One of these shows that the agent is installed if other agents use the same folder.
     program: str | None = None
+    own_folder: str | None = None
     # Files in this folder that are tracked like other settings.
     watched: tuple[str, ...]
 
@@ -90,23 +91,13 @@ class Agent:
         return Path(self.folder).expanduser()
 
     def current_folder(self) -> Path:
-        default = self._usual_folder()
+        default = _usual_folder(self.folder)
         custom = os.environ.get(self.folder_variable) if self.folder_variable else None
         # Without links in the path, undo can tell that it still leads to the same place.
         folder = Path(custom, self.folder_in_variable) if custom else default
         # Some agents expand "~" in the variable themselves.
         folder = folder.expanduser().resolve()
         return default if folder == default.resolve() else folder
-
-    def _usual_folder(self) -> Path:
-        """Return the default folder, or where XDG_CONFIG_HOME moves it to."""
-        default = self.default_folder()
-        usual_parent = Path("~/.config").expanduser()
-        parent = os.environ.get("XDG_CONFIG_HOME")
-        if not parent or not default.is_relative_to(usual_parent):
-            return default
-        moved = Path(parent, default.relative_to(usual_parent)).resolve()
-        return default if moved == default.resolve() else moved
 
     def hooks_path(self) -> Path:
         # resolve() keeps the link when the settings live in a dotfiles repository.
@@ -115,4 +106,17 @@ class Agent:
     def is_installed(self) -> bool:
         if self.program:
             return shutil.which(self.program) is not None
+        if self.own_folder:
+            return _usual_folder(self.own_folder).is_dir()
         return self.current_folder().is_dir()
+
+
+def _usual_folder(name: str) -> Path:
+    """Return a folder that starts with "~", or where XDG_CONFIG_HOME moves it to."""
+    default = Path(name).expanduser()
+    usual_parent = Path("~/.config").expanduser()
+    parent = os.environ.get("XDG_CONFIG_HOME")
+    if not parent or not default.is_relative_to(usual_parent):
+        return default
+    moved = Path(parent, default.relative_to(usual_parent)).resolve()
+    return default if moved == default.resolve() else moved

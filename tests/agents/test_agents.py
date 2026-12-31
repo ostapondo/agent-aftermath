@@ -221,3 +221,19 @@ def test_hooks_with_an_id_are_removed() -> None:
     hook_settings.remove(agent)
 
     assert agent.hooks_path().read_text() == "{}\n"
+
+
+def test_agent_with_a_shared_folder_is_found_by_its_own_folder(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent = replace(CLAUDE_CODE, own_folder="~/.config/x-agent")
+    agent.current_folder().mkdir()
+    assert not agent.is_installed()
+
+    (home / ".config/x-agent").mkdir(parents=True)
+    assert agent.is_installed()
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / "moved"))
+    assert not agent.is_installed()
+    (home / "moved/x-agent").mkdir(parents=True)
+    assert agent.is_installed()
