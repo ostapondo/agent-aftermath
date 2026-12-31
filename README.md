@@ -1,69 +1,100 @@
 # agent-aftermath
 
-`git status` for your computer after an AI coding agent: see what it left behind outside the project, and undo it.
+**See what your AI coding agent left behind on your computer, and clean it up.**
+
+The agent says "done", but outside the files of your project there may still be:
+
+- **processes**: a dev server that still runs and holds port 3000
+- **git worktrees**: forgotten copies of the project, some with uncommitted changes
+- **Docker**: containers and volumes from a test
+- **packages**: global installs from npm, Homebrew, uv and others
+- **settings**: new lines in `~/.zshrc`, programs that start at login
+
+`git status` shows none of this. `aftermath` does:
 
 ```console
 $ aftermath run -- claude
-autostart
-  +  ~/Library/LaunchAgents/com.example.sync.plist
 files
   ~  ~/.zshrc
+processes
+  +  node server.js :3000 (pid 4821)  started by the agent
+worktrees
+  +  /Users/you/code/shop-fix-login [fix-login], has uncommitted changes
 npm
   +  eslint 9.1.0
 ```
 
-It watches shell and tool settings, LaunchAgents, systemd user units and cron, packages from Homebrew,
-npm, pnpm, uv, pipx and Cargo, Docker containers and volumes, git worktrees of the project, and processes
-that the agent started or that listen on a port.
+Claude Code and Codex can check themselves after every task and clean up or explain what they left.
+You can restore files with `aftermath undo`; for most other leftovers it prints the command to run.
 
-## Install
+## Quick start
 
-Works on Linux and macOS; Windows is planned. Needs [uv](https://docs.astral.sh/uv/).
+For Linux and macOS. Needs [uv](https://docs.astral.sh/uv/).
 
 ```bash
 uv tool install git+https://github.com/ostapondo/agent-aftermath
+aftermath install-hooks
 ```
 
-## Let agents check themselves
+New Claude Code and Codex sessions now check themselves after every task.
+In Codex, approve the hooks first: type `/hooks`.
 
-**Claude Code and Codex** do it automatically after `aftermath install-hooks`. When a task is done, the
-agent is asked once to clean up or explain what it left. Codex runs the hooks only after you approve them:
-type `/hooks` there. `aftermath remove-hooks` turns this off.
+**Another agent, or no hooks?** Run it through `aftermath`:
 
-**Any other agent**: start it with `aftermath run -- <agent>` and add this to its `AGENTS.md`:
+```bash
+aftermath run -- <agent>
+```
+
+To let that agent check itself too, add this to its `AGENTS.md`:
 
 ```markdown
 Before you say you are done, run `aftermath check`.
 Exit code 1 means you left something behind: clean it up or explain why it stays.
 ```
 
+## What it checks
+
+| | |
+|---|---|
+| Settings | shell, Git, npm, SSH, coding agents, `~/.config`, `~/.local/bin` |
+| Autostart | LaunchAgents, systemd user units, cron |
+| Packages | Homebrew, npm, pnpm, uv, pipx, Cargo |
+| Docker | containers, volumes |
+| Git | worktrees of the project |
+| Processes | started by the agent, or listening on a port |
+
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `aftermath run -- <agent>` | Run an agent and show what it left behind |
-| `aftermath snap` | Remember the current state, if you start the agent yourself |
-| `aftermath check` | Exit with 0 if clean, 1 if not, 2 if something could not be checked |
+| `aftermath run -- <agent>` | Run an agent, then show what it left |
+| `aftermath snap` | Remember the current state before you start an agent yourself |
 | `aftermath diff --patch` | Show the changes, with the changed lines |
+| `aftermath check` | For agents and scripts: 0 is clean, 1 is leftovers, 2 is could not check |
 | `aftermath undo` | Restore files, asking about each one |
 | `aftermath list` | List saved sessions |
+| `aftermath remove-hooks` | Turn the automatic checks off |
 
-## Good to know
+## Safety
 
-- `undo` restores only files, and never those behind a linked folder. For the rest it prints the command to run.
-- Files that look secret are never stored, so they cannot be restored.
-- Changes made by you or other programs at the same time also show up.
-- It reports changes; it does not prevent them.
-- Codex does not mark what it starts. To find also processes without a port, start it with
-  `aftermath run -- codex --no-daemon`.
-- macOS hides who started its own programs, such as `sleep`, so they are found only if they listen on a port.
+- `undo` never deletes: the current version of a file goes to a trash folder.
+- It never removes packages or stops processes. It prints the command, and you decide.
+- Files that look secret are never stored.
 - Everything stays on your computer, in `~/.local/state/aftermath`.
+
+## Limits
+
+- It checks the places above, not the whole disk, and it does not prevent changes.
+- Changes made by you or other programs at the same time also show up.
+- Files that look secret, are over 1 MB or are behind a linked folder cannot be restored.
+- Some processes without a port are missed: macOS hides who started its own programs, such as
+  `sleep`, and Codex does not mark what it starts. For Codex, use
+  `aftermath run -- codex --no-daemon`.
 
 ## Contributing
 
-Did an agent leave something that `aftermath` missed? Open an issue, or add it yourself: a package
-manager is one entry in `aftermath/collectors/packages.py` plus a test.
-See [CONTRIBUTING.md](CONTRIBUTING.md). Small first pull requests are welcome.
+Did an agent leave something that `aftermath` missed? Open an issue, or add it yourself: see
+[CONTRIBUTING.md](CONTRIBUTING.md). Small first pull requests are welcome.
 
 ## License
 
