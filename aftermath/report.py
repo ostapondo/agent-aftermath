@@ -39,7 +39,7 @@ def for_agent(
         ]
     if unclear:
         lines.append("It is not known who started these. Stop only what you started yourself:")
-        lines += [_line(change) for change in unclear]
+        lines += [f"- {_title(change)}" for change in unclear]
     if possibly_others:
         lines.append("Another agent probably changed these. Leave them alone if it was not you:")
         lines += [_line(change) for change in possibly_others]

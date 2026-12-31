@@ -36,7 +36,10 @@ _MAX_FILES = 20_000
 
 
 def codex_folder() -> Path:
-    return Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").absolute()
+    default = Path.home() / ".codex"
+    # Without links in the path, undo can tell that it still leads to the same place.
+    custom = Path(os.environ.get("CODEX_HOME") or default).resolve()
+    return default if custom == default.resolve() else custom
 
 
 def watched(codex_folder: str | None) -> tuple[str, ...]:

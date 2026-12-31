@@ -49,7 +49,8 @@ class Change:
 
     @property
     def key(self) -> str:
-        """Identify the finding, so that it is reported to the agent only once."""
-        key = f"{self.source}:{self.kind}:{self.name}"
-        # Without evidence, an app that rewrites its own settings would be reported forever.
-        return f"{key}:{(self.after or {}).get('sha256')}" if self.evidence else key
+        return f"{self.source}:{self.kind}:{self.name}"
+
+    @property
+    def digest(self) -> str | None:
+        return (self.after or {}).get("sha256")

@@ -1,4 +1,5 @@
 import json
+import re
 import shlex
 import subprocess
 import time
@@ -254,8 +255,10 @@ def test_mcp_tools_leave_only_paths(home: Path) -> None:
     hook_settings.install(settings, hook_settings.CODEX_EVENTS)
     send(settings, "SessionStart")
     (home / ".zshrc").write_text("x")
-    edits = [{"filePath": f"{home}/.zshrc", "file_text": "/private 1234", "source": "a = 1234"}]
+    edits = [{"filePath": f"{home}/.zshrc", "file_text": "/private 1234", "source": "// 1234"}]
     send(settings, "PreToolUse", tool_name="mcp__files__edit", tool_input={"edits": edits})
+    for content in ("/* 1234 */", "/1234 secret", "~/no/such/1234", "/a\x001234", "../1234"):
+        send(settings, "PreToolUse", tool_name="mcp__x__y", tool_input={"file": content})
     send(settings, "PreToolUse", tool_name="mcp__other__ping", tool_input=None)
 
     assert "~/.zshrc (mentioned in: " in send(settings, "Stop", stop_hook_active=False)
@@ -286,3 +289,67 @@ def test_parallel_sessions_do_not_claim_an_unmarked_server(
         assert answer is not None
         assert answer.startswith("It is not known who started these.")
         assert "node server.js :3000 (pid 7)" in answer
+
+
+def test_change_that_comes_back_after_cleanup_is_reported_again(home: Path) -> None:
+    settings = home / ".codex/hooks.json"
+    hook_settings.install(settings, hook_settings.CODEX_EVENTS)
+    send(settings, "SessionStart")
+    (home / ".zshrc").write_text("x")
+    assert "~/.zshrc" in send(settings, "Stop", stop_hook_active=False)
+    (home / ".zshrc").unlink()
+    assert send(settings, "Stop", stop_hook_active=True) == ""
+
+    (home / ".zshrc").write_text("y")
+
+    assert "~/.zshrc" in send(settings, "Stop", stop_hook_active=False)
+
+
+def test_reading_or_rewriting_a_known_file_is_no_news(home: Path) -> None:
+    settings = home / ".codex/hooks.json"
+    hook_settings.install(settings, hook_settings.CODEX_EVENTS)
+    send(settings, "SessionStart")
+    (home / ".zshrc").write_text("x")
+    assert "~/.zshrc" in send(settings, "Stop", stop_hook_active=False)
+
+    send(settings, "PreToolUse", tool_input={"command": "cat ~/.zshrc"})
+    assert send(settings, "Stop", stop_hook_active=False) == ""
+    (home / ".zshrc").write_text("an app wrote this")
+    assert send(settings, "Stop", stop_hook_active=False) == ""
+
+    (home / ".zshrc").write_text("y")
+    send(settings, "PreToolUse", tool_input={"command": "echo y > ~/.zshrc"})
+    assert "~/.zshrc" in send(settings, "Stop", stop_hook_active=False)
+
+
+def test_undo_keeps_what_the_user_wrote_after_the_task(home: Path, settings: Path) -> None:
+    hook_settings.install(settings)
+    send(settings, "SessionStart")
+    send(settings, "PostToolUse", tool_input={"command": "true"})
+    send(settings, "Stop")
+    (home / ".zshrc").write_text("mine")
+    send(settings, "Stop")
+
+    CliRunner().invoke(app, ["undo", "abc-123", "--yes"])
+
+    assert (home / ".zshrc").read_text() == "mine"
+
+
+def test_reading_with_an_mcp_tool_is_no_evidence(home: Path, settings: Path) -> None:
+    hook_settings.install(settings)
+    send(settings, "SessionStart")
+    path = {"path": f"{home}/.zshrc"}
+    send(settings, "PostToolUse", tool_name="mcp__my_fs__read_file", tool_input=path)
+    assert Store().session("abc-123").actions() == []
+
+    move = {"source": f"{home}/secret", "destination": f"{home}/.zshrc"}
+    send(settings, "PostToolUse", tool_name="mcp__my_fs__move_file", tool_input=move)
+    assert Store().session("abc-123").actions() == [f"{home}/secret {home}/.zshrc"]
+
+
+@pytest.mark.parametrize("events", [hook_settings.CLAUDE_EVENTS, hook_settings.CODEX_EVENTS])
+def test_hooks_run_for_mcp_tools(events: dict[str, str | None]) -> None:
+    for matcher in filter(None, events.values()):
+        assert re.search(matcher, "mcp__files__edit")
+        assert re.search(matcher, "Bash")
+        assert not re.search(matcher, "TodoWrite")
