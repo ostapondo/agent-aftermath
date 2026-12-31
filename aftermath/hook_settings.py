@@ -21,6 +21,8 @@ def install(agent: Agent) -> None:
 def remove(agent: Agent) -> None:
     path = agent.hooks_path()
     old = _read(path)
+    if "aftermath.hooks" not in old:
+        return  # Settings that have comments or are broken are no problem then.
     new = agent.remove_hooks(old)
     if new == old:
         return

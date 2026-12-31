@@ -329,10 +329,19 @@ def test_broken_settings_of_one_agent_do_not_stop_the_other(home: Path) -> None:
         (home / folder).mkdir()
     runner = CliRunner()
     runner.invoke(app, ["install-hooks"])
-    (home / ".claude/settings.json").write_text("// comment")
+    with (home / ".claude/settings.json").open("a") as file:
+        file.write("// comment")
 
     assert runner.invoke(app, ["remove-hooks"]).exit_code == 2
     assert json.loads((home / ".codex/hooks.json").read_text()) == {}
+
+
+def test_settings_with_comments_but_without_our_hooks_are_no_problem(settings: Path) -> None:
+    settings.parent.mkdir()
+    settings.write_text("// comment")
+
+    assert CliRunner().invoke(app, ["remove-hooks"]).exit_code == 0
+    assert settings.read_text() == "// comment"
 
 
 def test_codex_is_checked_after_every_task(home: Path) -> None:
