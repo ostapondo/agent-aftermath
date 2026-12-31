@@ -73,6 +73,7 @@ def home(tmp_path: Path, tools: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv("KIMI_CODE_HOME", raising=False)
     monkeypatch.delenv("KIRO_HOME", raising=False)
     monkeypatch.delenv("COPILOT_HOME", raising=False)
+    monkeypatch.delenv("GROK_HOOK_EVENT", raising=False)
     return home
 
 

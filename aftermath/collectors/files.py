@@ -24,11 +24,11 @@ WATCHED = (
     "~/.pypirc",
     "~/.ssh/config",
     "~/.ssh/authorized_keys",
-    "~/.cursor/mcp.json",
     "~/.config",
     "~/.local/bin",
 )
 # What version 0.0.1 watched.
+_FIRST_AGENT_FILES = ("~/.claude/settings.json", "~/.claude/CLAUDE.md", "~/.cursor/mcp.json")
 _FIRST_CODEX_FILES = ("config.toml", "hooks.json", "AGENTS.md")
 _IGNORED_FOLDERS = {".git", "node_modules", "__pycache__", "cache", "Cache", "logs"}
 _MAX_BACKUP_BYTES = 1_000_000
@@ -52,7 +52,7 @@ def watched_since(before: Snapshot) -> list[str]:
         return before.watched
     codex_folders = dict.fromkeys(["~/.codex", before.codex_folder or "~/.codex"])
     of_codex = [f"{folder}/{name}" for folder in codex_folders for name in _FIRST_CODEX_FILES]
-    return [*WATCHED, "~/.claude/settings.json", "~/.claude/CLAUDE.md", *of_codex]
+    return [*WATCHED, *_FIRST_AGENT_FILES, *of_codex]
 
 
 def collect(store: Store, watched: Iterable[str] = WATCHED) -> dict[str, Item]:

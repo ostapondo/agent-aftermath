@@ -248,7 +248,13 @@ def test_newly_supported_agent_does_not_add_files_to_an_open_session(
 def test_session_of_the_first_version_watches_the_same_files(
     home: Path, tmp_path: Path, store: Store
 ) -> None:
-    names = {".claude/settings.json", ".claude/CLAUDE.md", ".codex/hooks.json", "moved/config.toml"}
+    names = {
+        ".claude/settings.json",
+        ".claude/CLAUDE.md",
+        ".codex/hooks.json",
+        ".cursor/mcp.json",
+        "moved/config.toml",
+    }
     for name in names:
         (home / name).parent.mkdir(exist_ok=True)
         (home / name).write_text("x")

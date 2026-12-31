@@ -161,7 +161,17 @@ def install_hooks() -> None:
         raise typer.BadParameter(f"found none of these agents on this computer: {names}")
     failed = False
     for agent in found:
-        if _edit_hooks(agent, hook_settings.install):
+        other = AGENTS.get(agent.uses_hooks_of or "")
+        if other and hook_settings.are_installed(other):
+            # With hooks of its own, it would check everything twice.
+            if _edit_hooks(agent, hook_settings.remove):
+                console.print(
+                    f"{agent.name} uses the hooks of {other.name}, if {agent.uses_them_if}.",
+                    markup=False,
+                )
+            else:
+                failed = True
+        elif _edit_hooks(agent, hook_settings.install):
             console.print(f"Hooks installed for {agent.name}. They work in new sessions.")
             if agent.after_install:
                 console.print(agent.after_install)
@@ -194,7 +204,7 @@ def main() -> None:
 def _edit_hooks(agent: Agent, edit: Callable[[Agent], None]) -> bool:
     try:
         edit(agent)
-    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+    except hook_settings.SETTINGS_ERRORS as error:
         errors.print(f"Did not change {agent.hooks_path()}: {error}", markup=False)
         return False
     return True
