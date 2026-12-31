@@ -44,6 +44,7 @@ New sessions of these agents now check themselves after every task:
 | Codex | yes | Approve the hooks first: type `/hooks` |
 | Qwen Code | not yet | |
 | Factory Droid | not yet | |
+| Gemini CLI | not yet | Works only in folders that you trust: type `/permissions` |
 
 **Another agent, or no hooks?** Run it through `aftermath`:
 
