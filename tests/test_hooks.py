@@ -197,7 +197,8 @@ def test_codex_is_asked_to_clean_up(home: Path) -> None:
     hook_settings.install(settings, hook_settings.CODEX_EVENTS)
     send(settings, "SessionStart")
     (home / ".zshrc").write_text("x")
-    patch = "*** Begin Patch\n*** Add File: ~/.zshrc\n+PIN 1234\n*** End Patch"
+    lines = ("*** Add File: ~/.zshrc", "+*** End Patch", "+PIN 1234", "*** End Patch")
+    patch = "\n".join(("*** Begin Patch", *lines))
     send(settings, "PreToolUse", tool_input={"command": f"apply_patch <<'EOF'\n{patch}\nEOF"})
     send(settings, "PreToolUse", tool_name="apply_patch", tool_input={"command": patch})
 

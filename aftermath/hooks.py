@@ -35,7 +35,8 @@ _READING_TOOL = re.compile(r"mcp__.*__(?:read|get|list|search(?!.*[Rr]eplace))")
 # Other tool input may be file content, which must not be stored.
 _PATH_NAME = re.compile(r"(?:path|file|filename|directory|folder|source|destination)s?$", re.I)
 _PATH = re.compile(r"(?:~/|/(?!/))[^\n]{1,1000}")
-_PATCH = re.compile(r"\*\*\* Begin Patch.*?(?:\*\*\* End Patch|\Z)", re.DOTALL)
+# An added line may also contain the end marker, but never at its start.
+_PATCH = re.compile(r"\*\*\* Begin Patch.*?(?:^\*\*\* End Patch|\Z)", re.DOTALL | re.MULTILINE)
 _PATCHED_FILE = re.compile(r"^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$", re.MULTILINE)
 
 
