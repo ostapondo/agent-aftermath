@@ -69,6 +69,30 @@ def test_file_is_linked_to_its_command(home: Path, path: str) -> None:
     assert (change.evidence, change.mentioned_at) == ("echo", 5)
 
 
+def test_npm_that_looks_into_another_folder_removes_nothing(home: Path) -> None:
+    def npm(folder: str, **versions: str) -> Snapshot:
+        items = {n: {"version": v, "path": f"{home}/{folder}/{n}"} for n, v in versions.items()}
+        return Snapshot(100, {"npm": items})
+
+    (home / "old/npm").mkdir(parents=True)
+    (home / "old/eslint").mkdir()
+    before = npm("old", npm="10", eslint="9", gone="1")
+
+    changes = compare(before, npm("new", npm="11", serve="1"))
+
+    assert [(change.name, change.kind) for change in changes] == [
+        ("gone", "removed"),
+        ("serve", "added"),
+    ]
+    assert [change.name for change in compare(before, npm("old", npm="11"))] == ["gone", "npm"]
+
+
+def test_session_from_before_the_paths_were_saved_sees_no_changes() -> None:
+    after = Snapshot(200, {"npm": {"eslint": {"version": "9", "path": "/x/eslint"}}})
+
+    assert compare(packages(eslint="9"), after) == []
+
+
 def test_package_manager_found_only_once_is_not_compared() -> None:
     before, after = Snapshot(100), packages(git="2")
 

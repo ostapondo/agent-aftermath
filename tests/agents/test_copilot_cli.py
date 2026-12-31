@@ -71,11 +71,11 @@ def test_subagent_is_not_sent_back_to_work(home: Path) -> None:
 
 def test_arguments_in_text_form_are_understood_without_file_content(home: Path) -> None:
     (home / ".zshrc").write_text("x")
-    patch = f"*** Begin Patch\n*** Add File: {home}/.zshrc\n+PIN 1234\n*** End Patch\n"
+    patch = f"*** Begin Patch\n*** Add File: {home}/.zshrc\n+PIN wxyz\n*** End Patch\n"
     send("PostToolUse", tool_name="apply_patch", tool_input=patch)
-    created = json.dumps({"path": f"{home}/.npmrc", "file_text": "PIN 1234"})
+    created = json.dumps({"path": f"{home}/.npmrc", "file_text": "PIN wxyz"})
     send("PostToolUse", tool_name="create", tool_input=created)
-    send("PostToolUse", tool_name="create", tool_input="PIN 1234")
+    send("PostToolUse", tool_name="create", tool_input="PIN wxyz")
 
     actions = Store().session(SESSION).actions()
     assert_mentions(actions, [f"{home}/.zshrc", f"{home}/.npmrc"])

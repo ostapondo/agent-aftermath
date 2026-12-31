@@ -20,14 +20,14 @@ def settings(home: Path) -> Path:
     ("tool", "tool_input", "evidence"),
     [
         ("Execute", {"command": "echo x > ~/.zshrc"}, "echo"),
-        ("Create", {"file_path": "~/.zshrc", "content": "PIN 1234"}, "Create"),
+        ("Create", {"file_path": "~/.zshrc", "content": "PIN wxyz"}, "Create"),
         (
             "ApplyPatch",
-            {"input": "*** Begin Patch\n*** Add File: ~/.zshrc\n+PIN 1234\n*** End Patch"},
+            {"input": "*** Begin Patch\n*** Add File: ~/.zshrc\n+PIN wxyz\n*** End Patch"},
             "ApplyPatch",
         ),
-        ("ApplyPatch", {"input": "*** Update File: ~/.zshrc\n+PIN 1234"}, "ApplyPatch"),
-        ("files___move", {"destination": "~/.zshrc", "note": "PIN 1234"}, "mcp__files__move"),
+        ("ApplyPatch", {"input": "*** Update File: ~/.zshrc\n+PIN wxyz"}, "ApplyPatch"),
+        ("files___move", {"destination": "~/.zshrc", "note": "PIN wxyz"}, "mcp__files__move"),
     ],
 )
 def test_droid_is_asked_to_clean_up(
@@ -42,7 +42,7 @@ def test_droid_is_asked_to_clean_up(
 
     assert answer["decision"] == "block"
     assert f"~/.zshrc (mentioned in: {evidence})" in answer["reason"]
-    assert "1234" not in str(Store().session("abc-123").actions())
+    assert "wxyz" not in str(Store().session("abc-123").actions())
     assert send(settings, "Stop", stop_hook_active=True) == ""
 
 

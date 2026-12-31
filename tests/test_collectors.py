@@ -1,4 +1,5 @@
 import hashlib
+import json
 import os
 import signal
 import subprocess
@@ -151,6 +152,29 @@ def test_npm_error_is_not_an_empty_list(home: Path, store: Store, output: str) -
     (home / "fake/npm").write_text(output)
 
     assert "npm" in take_snapshot(store, "test").unavailable
+
+
+def test_folder_that_npm_has_not_created_yet_is_empty(home: Path, store: Store) -> None:
+    error = f"ENOENT: no such file or directory, lstat '{home}/%s'"
+    npm = home / "fake/npm"
+
+    npm.write_text(json.dumps({"error": {"code": "ENOENT", "summary": error % "none"}}))
+    assert take_snapshot(store, "test").sources["npm"] == {}
+
+    npm.write_text(json.dumps({"error": {"code": "ENOENT", "summary": error % "fake"}}))
+    assert "npm" in take_snapshot(store, "test").unavailable
+
+
+def test_new_ssh_key_is_reported_but_not_stored(home: Path, store: Store) -> None:
+    (home / ".ssh").mkdir()
+    for name in ("known_hosts", "deploy.pub"):
+        (home / ".ssh" / name).write_text("x")
+    (home / ".ssh/deploy").write_text("-----BEGIN OPENSSH PRIVATE KEY-----")
+
+    items = files.collect(store)
+
+    assert items.keys() == {"~/.ssh/deploy", "~/.ssh/deploy.pub"}
+    assert not items["~/.ssh/deploy"]["backup"]
 
 
 # http.server looks up the name of the computer first, which takes many seconds on some of them.

@@ -58,7 +58,7 @@ def test_cursor_is_asked_to_clean_up(home: Path, agent: Agent) -> None:
     (home / ".npmrc").write_text("x")
     failed = {"command": "echo x > ~/.npmrc; false"}
     send(agent, "postToolUseFailure", tool_name="Shell", tool_input=failed, failure_type="error")
-    written = {"file_path": f"{home}/.profile", "contents": "PIN 1234"}
+    written = {"file_path": f"{home}/.profile", "contents": "PIN wxyz"}
     send(agent, "postToolUse", tool_name="Write", tool_input=written)
 
     assert send(agent, "stop", status="aborted", loop_count=0) == ""
@@ -71,7 +71,7 @@ def test_cursor_is_asked_to_clean_up(home: Path, agent: Agent) -> None:
         instructions = answer["reason"]
     assert "~/.zshrc (mentioned in: echo)" in instructions
     assert "~/.npmrc (mentioned in: echo, false)" in instructions
-    assert "1234" not in str(Store().session(CONVERSATION).actions())
+    assert "wxyz" not in str(Store().session(CONVERSATION).actions())
     assert send(agent, "stop", status="completed", loop_count=1) == ""
 
 

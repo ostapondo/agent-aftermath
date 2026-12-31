@@ -287,7 +287,7 @@ def test_codex_is_asked_to_clean_up(home: Path) -> None:
     hook_settings.install(CODEX)
     send(settings, "SessionStart")
     (home / ".zshrc").write_text("x")
-    lines = ("*** Add File: ~/.zshrc", "+*** End Patch", "+PIN 1234", "*** End Patch")
+    lines = ("*** Add File: ~/.zshrc", "+*** End Patch", "+PIN wxyz", "*** End Patch")
     patch = "\n".join(("*** Begin Patch", *lines))
     send(settings, "PreToolUse", tool_input={"command": f"apply_patch <<'EOF'\n{patch}\nEOF"})
     send(settings, "PreToolUse", tool_name="apply_patch", tool_input={"command": patch})
@@ -367,16 +367,16 @@ def test_mcp_tools_leave_only_paths(home: Path) -> None:
     hook_settings.install(CODEX)
     send(settings, "SessionStart")
     (home / ".zshrc").write_text("x")
-    edits = [{"filePath": f"{home}/.zshrc", "file_text": "/private 1234", "source": "// 1234"}]
+    edits = [{"filePath": f"{home}/.zshrc", "file_text": "/private wxyz", "source": "// wxyz"}]
     send(settings, "PreToolUse", tool_name="mcp__files__edit", tool_input={"edits": edits})
-    for content in ("/* 1234 */", "/1234 secret", "~/no/such/1234", "/a\x001234", "../1234"):
+    for content in ("/* wxyz */", "/wxyz secret", "~/no/such/wxyz", "/a\x00wxyz", "../wxyz"):
         send(settings, "PreToolUse", tool_name="mcp__x__y", tool_input={"file": content})
     send(settings, "PreToolUse", tool_name="mcp__other__ping", tool_input=None)
 
     assert "~/.zshrc (mentioned in: " in send(settings, "Stop", stop_hook_active=False)
     logs = [log.read_text() for log in home.rglob("actions.jsonl")]
     assert len(logs) == 1
-    assert "1234" not in logs[0].partition(", ")[2]
+    assert "wxyz" not in logs[0].partition(", ")[2]
 
 
 def test_parallel_sessions_do_not_claim_an_unmarked_server(
@@ -482,7 +482,7 @@ def test_reading_with_an_mcp_tool_is_no_evidence(home: Path, settings: Path) -> 
     send(settings, "PostToolUse", tool_name="mcp__my_fs__read_file", tool_input=path)
     assert Store().session("abc-123").actions() == []
 
-    command = {"command": ["sed", {"content": "PIN 1234"}, "x"]}
+    command = {"command": ["sed", {"content": "PIN wxyz"}, "x"]}
     send(settings, "PostToolUse", tool_name="mcp__fs__searchAndReplace", tool_input=command)
     move = {"source": f"{home}/secret", "destination": f"{home}/.zshrc"}
     send(settings, "PostToolUse", tool_name="mcp__my_fs__move_file", tool_input=move)

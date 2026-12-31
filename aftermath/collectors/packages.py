@@ -22,9 +22,18 @@ def _parse_lines(output: str) -> dict[str, str]:
 def _parse_npm(output: str) -> dict[str, str]:
     data = json.loads(output)
     if "error" in data and "dependencies" not in data:
+        # The folder for global packages appears with the first of them.
+        missing = re.search(r"ENOENT.* lstat '(.+)'", data["error"].get("summary", ""))
+        if missing and not Path(missing[1]).exists():
+            return {}
         raise ValueError("npm reported an error instead of packages")
     dependencies = data.get("dependencies", {})
     return {name: details.get("version", "") for name, details in dependencies.items()}
+
+
+def _npm_paths(output: str) -> dict[str, str]:
+    dependencies = json.loads(output).get("dependencies", {})
+    return {name: details["path"] for name, details in dependencies.items() if "path" in details}
 
 
 def _parse_pnpm(output: str) -> dict[str, str]:
@@ -121,6 +130,8 @@ class PackageManager:
     uninstall: str
     # npm exits with an error for harmless warnings, but still prints a valid list.
     fails_on_warnings: bool = False
+    # Where each package is, for a manager that changes its folder with settings or Node.
+    parse_paths: Callable[[str], dict[str, str]] | None = None
 
     def collect(self) -> dict[str, Item]:
         result = shell.run(*self.list_command)
@@ -128,9 +139,13 @@ class PackageManager:
             raise CollectorError(f"{self.list_command[0]} failed: {shell.error_text(result)}")
         try:
             versions = self.parse(result.stdout)
+            paths = self.parse_paths(result.stdout) if self.parse_paths else {}
         except (ValueError, AttributeError, TypeError) as error:
             raise CollectorError(f"cannot read {self.list_command[0]} output") from error
-        return {name: {"version": version} for name, version in versions.items()}
+        items: dict[str, Item] = {name: {"version": version} for name, version in versions.items()}
+        for name, path in paths.items():
+            items[name]["path"] = path
+        return items
 
 
 MANAGERS: dict[str, PackageManager | PackageFiles] = {
@@ -141,10 +156,11 @@ MANAGERS: dict[str, PackageManager | PackageFiles] = {
         ("brew", "list", "--versions", "--cask"), _parse_lines, "brew uninstall --cask"
     ),
     "npm": PackageManager(
-        ("npm", "ls", "-g", "--json", "--depth=0"),
+        ("npm", "ls", "-g", "--json", "--long", "--depth=0"),
         _parse_npm,
         "npm uninstall -g",
         fails_on_warnings=True,
+        parse_paths=_npm_paths,
     ),
     "pnpm": PackageManager(("pnpm", "ls", "-g", "--json"), _parse_pnpm, "pnpm remove -g"),
     "uv": PackageManager(("uv", "tool", "list"), _parse_uv, "uv tool uninstall"),

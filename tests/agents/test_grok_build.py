@@ -60,7 +60,7 @@ def test_grok_build_is_asked_to_clean_up(home: Path, agent: Agent) -> None:
     (home / ".zshrc").write_text("x")
     command = {"command": "echo x > ~/.zshrc"}
     assert send(agent, "PostToolUse", toolName="run_terminal_command", toolInput=command) == ""
-    edit = {"file_path": f"{home}/.npmrc", "new_string": "PIN 1234"}
+    edit = {"file_path": f"{home}/.npmrc", "new_string": "PIN wxyz"}
     send(agent, "PostToolUse", toolName="search_replace", toolInput=edit)
 
     assert send(agent, "Stop", reason="end_turn", stopHookActive=True) == ""
@@ -71,7 +71,7 @@ def test_grok_build_is_asked_to_clean_up(home: Path, agent: Agent) -> None:
 
     assert answer["decision"] == "block"
     assert "~/.zshrc (mentioned in: " in answer["reason"]
-    assert "1234" not in str(Store().session(SESSION).actions())
+    assert "wxyz" not in str(Store().session(SESSION).actions())
 
 
 @both_hooks

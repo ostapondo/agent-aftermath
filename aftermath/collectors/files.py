@@ -24,8 +24,7 @@ WATCHED = (
     "~/.gitconfig",
     "~/.npmrc",
     "~/.pypirc",
-    "~/.ssh/config",
-    "~/.ssh/authorized_keys",
+    "~/.ssh",
     "~/.config",
     "~/.local/bin",
     "~/bin",
@@ -76,6 +75,8 @@ _FIRST_WATCHED = (
 _FIRST_AGENT_FILES = ("~/.claude/settings.json", "~/.claude/CLAUDE.md", "~/.cursor/mcp.json")
 _FIRST_CODEX_FILES = ("config.toml", "hooks.json", "AGENTS.md")
 _IGNORED_FOLDERS = {".git", "node_modules", "vendor", "__pycache__", "cache", "Cache", "logs"}
+# Every `git clone` from a new host changes these.
+_IGNORED_FILES = {"known_hosts", "known_hosts.old"}
 _MAX_BACKUP_BYTES = 1_000_000
 _MAX_FILES = 20_000
 
@@ -181,7 +182,8 @@ def _files_in(root: Path, items: dict[str, Item]) -> Iterator[Path]:
             subfolders[:] = [name for name in subfolders if name not in _IGNORED_FOLDERS]
             links = [Path(folder, name) for name in subfolders if Path(folder, name).is_symlink()]
             waiting += [(link, visited) for link in links]
-            yield from (*(Path(folder, name) for name in files), *links)
+            kept = [Path(folder, name) for name in files if name not in _IGNORED_FILES]
+            yield from (*kept, *links)
 
 
 def _is_folder(path: Path) -> bool:

@@ -20,7 +20,7 @@ FAKE_TOOLS = {
 test "$1 $2" = "list --versions" || exit 1
 cat "$HOME/fake/brew$3" 2>/dev/null; exit 0""",
     "npm": """
-test "$*" = "ls -g --json --depth=0" || exit 1
+test "$*" = "ls -g --json --long --depth=0" || exit 1
 cat "$HOME/fake/npm" 2>/dev/null || echo "{}"
 [ ! -f "$HOME/fake/npm-warning" ]
 """,
