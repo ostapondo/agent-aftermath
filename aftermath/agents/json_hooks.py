@@ -35,6 +35,12 @@ def remove(text: str) -> str:
     return text if cleaned == settings else dump(cleaned)
 
 
+def remove_from_own_file(text: str) -> str:
+    """Like remove(), for a file that we made: it goes away unless the user has added something."""
+    cleaned = remove(text)
+    return cleaned if cleaned == text or parse(cleaned) else ""
+
+
 def parse(text: str) -> dict[str, Any]:
     try:
         settings = json.loads(text or "{}")

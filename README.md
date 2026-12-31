@@ -49,6 +49,7 @@ New sessions of these agents now check themselves after every task:
 | Amp | not yet | `amp -x` also needs `--plugin-ready-timeout` |
 | Antigravity CLI | not yet | The Antigravity app and IDE use the same hooks |
 | Kimi Code | not yet | |
+| Goose | not yet | |
 
 **Another agent, or no hooks?** Run it through `aftermath`:
 
