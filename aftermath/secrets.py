@@ -124,12 +124,15 @@ _OTHERS = (
 _BARE_NAME = SECRET_NAME + r"[\"']?\s+(?!-\w\b|--\w)"
 # In a file, most of these are sentences or other settings, such as "PasswordAuthentication no".
 _BARE_NAME_IN_FILE = SECRET_NAME + r"[\"']?[ \t]+(?=[^\s\d]{0,200}\d)(?!\d+(?:\s|$))"
-# Unless it is clear that this is a password: it has quotes, or stands alone in its line.
-_PASSWORD = r"(?<![A-Za-z])(?:password|passwd|passphrase|secret)"
-_PASSWORDS_IN_FILE = (
-    _PASSWORD + r"[\"']?[ \t]+(?=[\"'][^\s])",
-    _PASSWORD + r"[\"']\s+value\s*=\s*",  # <add key="password" value="...">
-    r"(?:(?m:^)|\blogin[ \t]+\S{1,200})[^\w\n]{0,40}" + _PASSWORD + r"[ \t]+(?=\S+[ \t]*(?m:$))",
+# Unless it is clear that this is a secret: it has quotes, ends its line or follows a login.
+_WHOLE_NAME = (
+    r"(?:(?:api|access|private)[_-]?key|token|password|passwd|passphrase|secret)(?![A-Za-z])"
+)
+_CLEAR_SECRETS_IN_FILE = (
+    _WHOLE_NAME + r"[\"']?[ \t]+(?:\.[ \t]+)?(?=[\"'][^\s])",
+    _WHOLE_NAME + r"[\"']\s+value\s*=\s*",  # <add key="password" value="...">
+    r"(?m:^)[^\w\n]{0,40}[\w-]{0,64}?" + _WHOLE_NAME + r"[ \t]+(?=\S+[ \t]*(?:#|\r|(?m:$)))",
+    r"\b(?:login|user|username)[ \t]+\S{1,200}[ \t]+password[ \t]+",
 )
 # What a file may set without giving away a secret: a switch, a variable or a command.
 _HARMLESS = (
@@ -152,7 +155,7 @@ _after_prefix = re.compile(
     f"({'|'.join([*_OPTIONS, *_SETTINGS, *_OTHERS, _BARE_NAME])})(?:{VALUE})", re.IGNORECASE
 )
 _after_prefix_in_file = re.compile(
-    f"(?:(?:{'|'.join([*_SETTINGS, *_PASSWORDS_IN_FILE])}){_HARMLESS}"
+    f"(?:(?:{'|'.join([*_SETTINGS, *_CLEAR_SECRETS_IN_FILE])}){_HARMLESS}"
     f"|{'|'.join([*_OPTIONS, *_OTHERS, _BARE_NAME_IN_FILE])})"
     f"(?:{VALUE})",
     re.IGNORECASE,

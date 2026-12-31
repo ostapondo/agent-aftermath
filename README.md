@@ -111,6 +111,7 @@ Exit code 1 means you left something behind: clean it up or explain why it stays
 
 - It checks the places above, not the whole disk, and it does not prevent changes.
 - Changes made by you or other programs at the same time also show up.
+- Folders named `vendor`, `node_modules`, `cache` or `logs` are left out.
 - Only the usual folders of version managers and downloads are checked, not those moved by a setting.
 - Files that look secret, are over 1 MB or are behind a linked folder cannot be restored.
 - A program that renames itself, such as the server of Next.js, is listed as "not known who started it"
