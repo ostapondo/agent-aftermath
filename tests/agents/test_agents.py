@@ -10,12 +10,14 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from typer.testing import CliRunner
 
 from aftermath import hook_settings, hooks
 from aftermath.agents import AGENTS, json_hooks
 from aftermath.agents.agent import Agent, Event, Moment
 from aftermath.agents.claude_code import CLAUDE_CODE
 from aftermath.agents.codex import CODEX
+from aftermath.cli import app
 from aftermath.collectors.files import watched
 from aftermath.storage import Store
 
@@ -257,3 +259,65 @@ def test_agent_with_a_shared_folder_is_found_by_its_own_folder(
     assert not agent.is_installed()
     (home / "moved/x-agent").mkdir(parents=True)
     assert agent.is_installed()
+
+
+@pytest.fixture
+def follower(home: Path, monkeypatch: pytest.MonkeyPatch) -> Agent:
+    """An agent that also runs the hooks of Claude Code."""
+    agent = replace(
+        CLAUDE_CODE,
+        id="x",
+        name="X",
+        folder="~/.x",
+        id_in_command=True,
+        uses_hooks_of="claude-code",
+        uses_them_if="[import] is on",
+    )
+    monkeypatch.setitem(AGENTS, "x", agent)
+    (home / ".x").mkdir()
+    return agent
+
+
+def test_agent_has_hooks_of_its_own_only_without_those_it_uses(home: Path, follower: Agent) -> None:
+    CliRunner().invoke(app, ["install-hooks"])
+    assert hook_settings.are_installed(follower)
+
+    (home / ".claude").mkdir()
+    result = CliRunner().invoke(app, ["install-hooks"])
+
+    assert "X uses the hooks of Claude Code, if [import] is on.\n" in result.output
+    assert hook_settings.are_installed(CLAUDE_CODE)
+    assert not hook_settings.are_installed(follower)
+
+
+def test_agent_gets_hooks_if_those_it_uses_cannot_be_installed(home: Path, follower: Agent) -> None:
+    (home / ".claude").mkdir()
+    (home / ".claude/settings.json").write_text("{ aftermath.hooks")
+
+    assert CliRunner().invoke(app, ["install-hooks"]).exit_code == 2
+    assert hook_settings.are_installed(follower)
+
+
+def test_hooks_count_even_if_they_could_not_be_updated(
+    follower: Agent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hook_settings.install(CLAUDE_CODE)
+    install = hook_settings.install
+
+    def fail(agent: Agent) -> None:
+        if agent is CLAUDE_CODE:
+            raise PermissionError
+        install(agent)
+
+    monkeypatch.setattr(hook_settings, "install", fail)
+
+    assert CliRunner().invoke(app, ["install-hooks"]).exit_code == 2
+    assert not hook_settings.are_installed(follower)
+
+
+@every_agent
+def test_agent_comes_after_the_one_whose_hooks_it_uses(agent: Agent) -> None:
+    order = list(AGENTS)
+    if agent.uses_hooks_of:
+        assert order.index(agent.uses_hooks_of) < order.index(agent.id)
+        assert agent.uses_them_if

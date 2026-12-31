@@ -9,6 +9,9 @@ from pathlib import Path
 from aftermath.agents.agent import Agent
 from aftermath.storage import Store, write_atomic
 
+# What reading or changing settings of an unexpected form may raise.
+SETTINGS_ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError)
+
 
 def install(agent: Agent) -> None:
     path = agent.hooks_path()
@@ -31,6 +34,14 @@ def remove(agent: Agent) -> None:
     else:
         _move_to_trash(path)
         _remove_own_folders(agent)
+
+
+def are_installed(agent: Agent) -> bool:
+    try:
+        text = _read(agent.hooks_path())
+        return agent.remove_hooks(text) != text
+    except SETTINGS_ERRORS:
+        return False  # An agent cannot use such settings either.
 
 
 def _command(agent: Agent) -> str:

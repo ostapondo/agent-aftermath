@@ -82,6 +82,10 @@ class Agent:
     answer_to_tool: str = ""
     # Hooks without the id of the agent are understood like those of Claude Code.
     id_in_command: bool = True
+    # The id of an agent earlier in AGENTS whose hooks this one runs too, so that it needs its own
+    # only without them, and what must be true for that.
+    uses_hooks_of: str | None = None
+    uses_them_if: str = ""
 
     # What the user has to know or do.
     after_install: str = ""
