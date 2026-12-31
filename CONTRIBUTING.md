@@ -26,7 +26,7 @@ The list command must not change anything or use the network.
 `aftermath/agents/` has one module per agent. The rest of the code knows no agent by name.
 
 1. Describe the agent in `aftermath/agents/<agent>.py`. `Agent` in `agent.py` explains every field;
-   what you leave out works like in Claude Code. `claude_code.py` is the shortest example.
+   what you leave out works like in Claude Code. `qwen_code.py` is the shortest example.
 2. Add it to `AGENTS` in `aftermath/agents/__init__.py`, and to the table in the README.
 3. Test in `tests/agents/test_<agent>.py` what is special about it, with real sample input.
    `test_agents.py` checks the rest for every agent.

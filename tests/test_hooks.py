@@ -96,6 +96,32 @@ def test_broken_settings_are_left_alone(settings: Path, content: str) -> None:
     assert settings.read_text() == content
 
 
+@pytest.mark.parametrize("content", ["// mine\n{}", '{"model": "x" /* mine */}'])
+def test_comments_are_kept_and_named_as_the_reason(settings: Path, content: str) -> None:
+    settings.parent.mkdir()
+    settings.write_text(content)
+
+    result = CliRunner().invoke(app, ["install-hooks"])
+
+    assert result.exit_code == 2
+    assert "comments" in result.output
+    assert settings.read_text() == content
+
+
+def test_switches_next_to_the_hooks_are_kept(settings: Path) -> None:
+    switches = {"hooks": {"hooksDisabled": True, "disabled": ["my-hooks"], "Stop": []}}
+    settings.parent.mkdir()
+    settings.write_text(json.dumps(switches))
+
+    hook_settings.remove(CLAUDE_CODE)
+    assert settings.read_text() == json.dumps(switches)
+
+    hook_settings.install(CLAUDE_CODE)
+    installed = json.loads(settings.read_text())["hooks"]
+    assert (installed["hooksDisabled"], installed["disabled"]) == (True, ["my-hooks"])
+    assert len(installed["Stop"]) == 1
+
+
 def test_settings_without_our_hooks_are_not_rewritten(settings: Path) -> None:
     settings.parent.mkdir()
     settings.write_text('{"model":"opus"}')

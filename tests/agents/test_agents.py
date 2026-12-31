@@ -107,6 +107,14 @@ def test_file_that_becomes_empty_goes_to_the_trash() -> None:
     assert trashed.read_text() == command
 
 
+def test_home_folder_in_the_variable_is_expanded(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CODEX_HOME", "~/moved")
+
+    assert CODEX.current_folder() == home / "moved"
+
+
 def test_unknown_event_is_ignored() -> None:
     result = subprocess.run(
         shlex.split(f"{shlex.quote(sys.executable)} -EP -m aftermath.hooks"),
