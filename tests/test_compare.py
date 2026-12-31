@@ -1,3 +1,5 @@
+import os
+import time
 from pathlib import Path
 
 import pytest
@@ -85,6 +87,22 @@ def test_npm_that_looks_into_another_folder_removes_nothing(home: Path) -> None:
         ("serve", "added"),
     ]
     assert [change.name for change in compare(before, npm("old", npm="11"))] == ["gone", "npm"]
+
+
+def test_old_packages_in_another_npm_folder_are_not_new(home: Path) -> None:
+    (home / "old").mkdir()
+    time.sleep(0.05)  # File systems save less exact times than time.time().
+    moment = time.time()
+    time.sleep(0.05)
+    (home / "new").mkdir()
+    os.utime(home / "new", (0, 0))  # Installing may keep the time from the archive.
+    (home / "linked").symlink_to(home / "old")
+    names = ("old", "new", "linked", "unknown")
+    items: dict[str, Item] = {n: {"version": "1", "path": str(home / n)} for n in names}
+
+    changes = compare(Snapshot(moment, {"npm": {}}), Snapshot(moment + 1, {"npm": items}))
+
+    assert [change.name for change in changes] == ["linked", "new", "unknown"]
 
 
 def test_session_from_before_the_paths_were_saved_sees_no_changes() -> None:
