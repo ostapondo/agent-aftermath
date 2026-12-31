@@ -3,6 +3,7 @@
 from aftermath.agents.agent import Agent
 from aftermath.agents.claude_code import CLAUDE_CODE
 from aftermath.agents.codex import CODEX
+from aftermath.agents.factory_droid import FACTORY_DROID
 from aftermath.agents.qwen_code import QWEN_CODE
 
 AGENTS: dict[str, Agent] = {
@@ -11,5 +12,6 @@ AGENTS: dict[str, Agent] = {
         CLAUDE_CODE,
         CODEX,
         QWEN_CODE,
+        FACTORY_DROID,
     )
 }

@@ -13,6 +13,7 @@ from aftermath import hook_settings, hooks
 from aftermath.agents.claude_code import CLAUDE_CODE
 from aftermath.agents.codex import CODEX
 from aftermath.cli import app
+from aftermath.collectors.files import describe
 from aftermath.storage import Store
 
 
@@ -207,6 +208,67 @@ def test_outer_session_answers_for_the_inner_one(
 
     assert result.exit_code == 1
     assert "~/.zshrc" in result.output
+
+
+def test_agent_can_name_the_outer_session(
+    home: Path, store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    environment_file = home / "environment"
+    hooks.on_session_start(store.session("first"), store)
+    hooks.on_session_start(store.session("second"), store, "first")
+    monkeypatch.setenv("CLAUDE_ENV_FILE", str(environment_file))
+    hooks.on_session_start(store.session("third"), store, "second")
+
+    assert store.session("third").is_inside("first")
+    # Processes of the inner session belong to the outer ones too.
+    assert environment_file.read_text() == "export AFTERMATH_SESSION=first/second/third\n"
+
+
+def test_later_work_of_an_inner_session_is_news(
+    home: Path, settings: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hook_settings.install(CLAUDE_CODE)
+    send(settings, "SessionStart", "outer")
+    with monkeypatch.context() as patch:
+        patch.setenv("AFTERMATH_SESSION", "outer")
+        send(settings, "SessionStart", "inner")
+    for content in ("x", "y"):
+        (home / ".zshrc").write_text(content)
+        command = {"command": f"echo {content} > ~/.zshrc"}
+        send(settings, "PostToolUse", "inner", tool_input=command)
+        assert "~/.zshrc" in CliRunner().invoke(app, ["diff", "outer"]).output
+
+        assert f"echo {content} >" in send(settings, "Stop", "outer")
+        after = Store().session("outer").snapshot("after")
+        assert after
+        assert after.sources["files"]["~/.zshrc"] == describe(home / ".zshrc", Store())
+
+    (home / ".zshrc").write_text("z")
+    send(settings, "PostToolUse", "outer", tool_input={"command": "echo z > ~/.zshrc"})
+    assert "echo z >" in send(settings, "Stop", "outer")
+
+
+def test_inner_session_that_goes_its_own_way_hides_nothing(
+    home: Path, settings: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hook_settings.install(CLAUDE_CODE)
+    send(settings, "SessionStart", "inner")
+    send(settings, "PostToolUse", "inner", tool_input={"command": "echo old > ~/.bashrc"})
+    send(settings, "SessionStart", "outer")
+    with monkeypatch.context() as patch:
+        patch.setenv("AFTERMATH_SESSION", "outer")
+        send(settings, "SessionStart", "inner")
+    (home / ".bashrc").write_text("x")
+    assert "echo old" not in send(settings, "Stop", "outer")
+    send(settings, "PostToolUse", "inner", tool_input={"command": "true"})
+    send(settings, "Stop", "outer")
+
+    send(settings, "SessionStart", "inner")  # Resumed on its own.
+    (home / ".npmrc").write_text("x")
+    send(settings, "PostToolUse", "outer", tool_input={"command": "echo x > ~/.npmrc"})
+    assert "~/.npmrc" in send(settings, "Stop", "outer")
+
+    assert "~/.npmrc" in CliRunner().invoke(app, ["diff", "outer"]).output
 
 
 def test_similar_user_hook_survives(settings: Path) -> None:

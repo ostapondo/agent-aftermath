@@ -43,6 +43,7 @@ New sessions of these agents now check themselves after every task:
 | Claude Code | yes | |
 | Codex | yes | Approve the hooks first: type `/hooks` |
 | Qwen Code | not yet | |
+| Factory Droid | not yet | |
 
 **Another agent, or no hooks?** Run it through `aftermath`:
 

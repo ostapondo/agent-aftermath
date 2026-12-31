@@ -14,15 +14,13 @@ class Leftovers(NamedTuple):
 
 
 def leftovers(store: Store, session: Session, before: Snapshot, now: Snapshot) -> Leftovers:
-    own_actions = session.actions()
-    other_actions: list[str] = []
-    for other in store.sessions():
-        if other.id == session.id:
-            continue
-        actions = other.actions(since=before.created_at)
-        (own_actions if other.is_inside(session.id) else other_actions).extend(actions)
-
-    changes = compare(before, now, own_actions)
+    other_actions = [
+        action
+        for other in store.sessions()
+        if other.id != session.id and not other.is_inside(session.id)
+        for action in other.actions(since=before.created_at)
+    ]
+    changes = compare(before, now, store.actions_inside(session, since=before.created_at))
     named_by_others = {
         (c.source, c.name) for c in compare(before, now, other_actions) if c.evidence
     }

@@ -75,6 +75,9 @@ class Session:
             file.write(json.dumps([time.time(), action]) + "\n")
 
     def actions(self, since: float = 0) -> list[str]:
+        return [action for _, action in self.timed_actions(since)]
+
+    def timed_actions(self, since: float) -> list[tuple[float, str]]:
         path = self.folder / "actions.jsonl"
         if not path.exists():
             return []
@@ -84,7 +87,7 @@ class Session:
             with suppress(ValueError):
                 moment, action = json.loads(line)
                 if moment >= since:
-                    actions.append(action)
+                    actions.append((moment, action))
         return actions
 
     def is_inside(self, session_id: str) -> bool:
@@ -110,6 +113,13 @@ class Store:
         files = (self.root / "sessions").glob("*/before.json")
         newest_first = sorted(files, key=lambda file: file.stat().st_mtime_ns, reverse=True)
         return [Session(file.parent) for file in newest_first]
+
+    def actions_inside(self, session: Session, since: float) -> list[str]:
+        """Return what was done in a session and in those started from within it, oldest first."""
+        inner = [other for other in self.sessions() if other.is_inside(session.id)]
+        others = [other for other in inner if other.id != session.id]
+        timed = [action for each in (session, *others) for action in each.timed_actions(since)]
+        return [action for _, action in sorted(timed)]
 
     def add_backup(self, content: bytes) -> str:
         """Store file content once and return its SHA-256, which is also its name."""

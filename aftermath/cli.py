@@ -79,8 +79,8 @@ def diff(
     """Show what changed during a session."""
     store = Store()
     session, before = _open(store, session_id)
-    after = _saved_end_of(session) or take_snapshot(store, session.id, before)
-    changes = compare(before, after, session.actions())
+    after = _saved_end_of(session, store) or take_snapshot(store, session.id, before)
+    changes = compare(before, after, store.actions_inside(session, since=before.created_at))
     unreadable = unreadable_sources(before, after)
     if as_json:
         data = {"changes": [asdict(change) for change in changes], "unreadable": unreadable}
@@ -120,14 +120,14 @@ def undo_changes(
     store = Store()
     session, before = _open(store, session_id)
     console.print(f"Session {session.id}", highlight=False)
-    end = _saved_end_of(session)
+    end = _saved_end_of(session, store)
     if end is None:
         if yes:
             raise typer.BadParameter("this session has not ended, so --yes may undo your own edits")
         console.print("This session has not ended, so your own later edits are listed too.")
     after = end or take_snapshot(store, session.id, before)
     failed = False
-    for change in compare(before, after, session.actions()):
+    for change in compare(before, after, store.actions_inside(session, since=before.created_at)):
         if undo.is_file(change):
             failed |= not _undo_file(change, store, session, dry_run=dry_run, ask=not yes)
         elif command := undo.command_for(change):
@@ -260,8 +260,10 @@ def _open(store: Store, session_id: str | None) -> tuple[Session, Snapshot]:
     return session, before
 
 
-def _saved_end_of(session: Session) -> Snapshot | None:
+def _saved_end_of(session: Session, store: Store) -> Snapshot | None:
     """Return the state at the end of a session, or None if the agent has worked since."""
-    progress = session.load("progress")
-    is_still_working = progress is not None and len(session.actions()) > progress["actions"]
-    return None if is_still_working else session.snapshot("after")
+    after = session.snapshot("after")
+    is_checked_by_hooks = session.load("progress") is not None
+    if after and is_checked_by_hooks and store.actions_inside(session, since=after.created_at):
+        return None
+    return after
