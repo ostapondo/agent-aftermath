@@ -1,6 +1,18 @@
-from aftermath.agents.agent import Agent
+from typing import Any
 
-_TOOLS = "^(Bash|Edit|Write|mcp__.*)$"
+from aftermath.agents import agent, cursor
+from aftermath.agents.agent import Agent, Event
+
+# Cursor runs these hooks too, and some of its tools have other names.
+_TOOLS = "^(Bash|Edit|Write|Shell|Delete|mcp__.*|MCP:.+)$"
+
+
+def _read_event(payload: dict[str, Any]) -> Event | None:
+    """Recognize the agents that run these hooks too. Codex has the same command and format."""
+    if "cursor_version" in payload:
+        return cursor.read_event(payload)
+    return agent.read_event(payload)
+
 
 CLAUDE_CODE = Agent(
     id="claude-code",
@@ -14,5 +26,6 @@ CLAUDE_CODE = Agent(
         "PostToolUseFailure": _TOOLS,
         "Stop": None,
     },
+    read_event=_read_event,
     id_in_command=False,
 )
