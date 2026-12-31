@@ -69,6 +69,12 @@ def test_stored_data_is_private(home: Path, store: Store) -> None:
 def test_packages_are_listed(home: Path, store: Store) -> None:
     (home / "fake/brew--formula").write_text("ripgrep 14.1.0\n")
     (home / "fake/npm").write_text('{"dependencies": {"eslint": {"version": "9.0.0"}}}')
+    (home / "fake/pnpm").write_text(
+        '[{"path": "/pnpm/global/v10", "private": true, "dependencies": {'
+        '"demo-one": {"from": "demo-one", "version": "1.2.3", "path": "..."}}}, '
+        '{"path": "/pnpm/global/v11", "private": true, "dependencies": {'
+        '"@demo/two": {"from": "@demo/two", "version": "2.0.0", "path": "..."}}}]'
+    )
     (home / "fake/uv").write_text("ruff v0.9.0\n- ruff\n")
     (home / "fake/cargo").write_text(
         "demo-tools v1.2.0-rc.1 (/tmp/demo tools):\n    demo\n    second\n"
@@ -79,11 +85,33 @@ def test_packages_are_listed(home: Path, store: Store) -> None:
 
     assert sources["brew"] == {"ripgrep": {"version": "14.1.0"}}
     assert sources["npm"] == {"eslint": {"version": "9.0.0"}}
+    assert sources["pnpm"] == {
+        "demo-one": {"version": "1.2.3"},
+        "@demo/two": {"version": "2.0.0"},
+    }
     assert sources["uv"] == {"ruff": {"version": "v0.9.0"}}
     assert sources["cargo"] == {
         "demo-tools": {"version": "v1.2.0-rc.1"},
         "ripgrep": {"version": "v14.1.0"},
     }
+
+
+def test_no_global_pnpm_packages(home: Path, store: Store) -> None:
+    (home / "fake/pnpm").write_text(
+        '[{"path": "/pnpm/global/v11", "private": true, "dependencies": {}}]'
+    )
+
+    assert take_snapshot(store, "test").sources["pnpm"] == {}
+
+
+@pytest.mark.parametrize("output", ["not json", "{}", "[null]"])
+def test_invalid_pnpm_output_is_reported(home: Path, store: Store, output: str) -> None:
+    (home / "fake/pnpm").write_text(output)
+
+    snapshot = take_snapshot(store, "test")
+
+    assert "pnpm" in snapshot.unavailable
+    assert "pnpm" not in snapshot.sources
 
 
 def test_invalid_cargo_output_is_reported(home: Path, store: Store) -> None:
